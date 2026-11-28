@@ -147,13 +147,25 @@ describe("config key presets", function()
     for lhs, pair in pairs(per_section) do
       assert.same(pair, { up[lhs], def[lhs] }, lhs)
     end
+    -- the default preset's window keys
+    assert.same(
+      { "open_tab", "open_left", "open_above" },
+      { def["<C-t>"], def["<C-v>"], def["<C-x>"] }
+    )
     for lhs, action in pairs(def) do
-      if not per_section[lhs] and not lhs:match("^c[otb0]$") then
+      if not per_section[lhs] and not lhs:match("^c[otb0]$") and not lhs:match("^<C%-[tvx]>$") then
         assert.equals(up[lhs], action, lhs)
       end
     end
     assert.same(config.presets.default, config.merge({}).maps)
     assert.same(config.presets.upstream, config.merge({ maps = { preset = "upstream" } }).maps)
+    -- and which window opens replace
+    assert.equals("window-picker", config.merge({}).summary.target)
+    assert.equals("upstream", config.merge({ maps = { preset = "upstream" } }).summary.target)
+    assert.equals(
+      "builtin",
+      config.merge({ maps = { preset = "upstream" }, summary = { target = "builtin" } }).summary.target
+    )
   end)
 
   it("upstream maps vim-fugitive's keys to the right actions", function()

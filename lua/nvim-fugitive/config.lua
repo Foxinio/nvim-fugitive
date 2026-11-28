@@ -21,7 +21,7 @@ local M = {}
 ---@field long_running string[] subcommands that run as overseer tasks
 ---@field browse {hosts: table<string, string>, providers: table<string, function>}
 ---@field integrations {telescope: boolean, overseer: boolean, gitsigns: boolean}
----@field summary {window: "split"|"vsplit"|"tab"|"current", log_limit: integer, tree: boolean, compact: boolean, paths: "name"|"full", status: fugitive.StatusStyle, hints: boolean}
+---@field summary {window: "split"|"vsplit"|"tab"|"current", log_limit: integer, tree: boolean, compact: boolean, paths: "name"|"full", status: fugitive.StatusStyle, hints: boolean, target: "window-picker"|"builtin"|"upstream"}
 ---@field args table<string, string[]> default arguments per subcommand ("sub" or "sub word")
 
 ---@type fugitive.Config
@@ -53,6 +53,9 @@ M.defaults = {
       ["O"] = "open_tab",
       ["p"] = "open_preview",
       ["f"] = "open_float",
+      ["<C-t>"] = "open_tab",
+      ["<C-v>"] = "open_left",
+      ["<C-x>"] = "open_above",
       ["("] = "prev_item",
       [")"] = "next_item",
       ["[c"] = "prev_hunk",
@@ -286,6 +289,9 @@ M.defaults = {
     },
     -- greyed key hints after section headings
     hints = true,
+    -- which window <CR>/dv replace: "window-picker" (s1n7ax/nvim-window-picker,
+    -- else "builtin"), "builtin" (a letter per window) or "upstream"
+    target = "window-picker",
   },
   -- default arguments per subcommand ("sub" or "sub word"), added right
   -- after it, e.g. { commit = { "--signoff" } }; not for :Git!
@@ -617,6 +623,7 @@ local function validate(opts)
     end
   end
   vim.validate("opts.summary.hints", summary.hints, "boolean", true)
+  one_of("summary.target", summary.target, { "window-picker", "builtin", "upstream" })
   for _, key in ipairs({ "ring_size", "errors" }) do
     local n = opts.output and opts.output[key]
     if n ~= nil and (type(n) ~= "number" or n < 0 or n % 1 ~= 0) then
@@ -666,6 +673,9 @@ function M.merge(opts)
     else
       merged[key] = vim.tbl_deep_extend("force", merged[key] or {}, value)
     end
+  end
+  if preset == "upstream" and not (opts.summary and opts.summary.target) then
+    merged.summary.target = "upstream"
   end
   return merged
 end

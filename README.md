@@ -295,6 +295,10 @@ require("nvim-fugitive").setup({
     },
     -- greyed key hints after each section heading
     hints = true,
+    -- which window <CR>/dv replace: "window-picker" (s1n7ax/nvim-window-picker,
+    -- optional; "builtin" without it), "builtin" (a letter per window), or
+    -- "upstream" (the upstream key preset's default)
+    target = "window-picker",
   },
   -- default arguments per subcommand ("sub" or "sub word"), added right
   -- after it for every command fugitive runs except :Git! (typed commands,
@@ -321,8 +325,12 @@ require("nvim-fugitive").setup({
 })
 ```
 
-`preset = "upstream"` gives vim-fugitive's keys, frozen; the default preset
-is this plugin's own and may change.
+`preset = "upstream"` gives vim-fugitive's keys, frozen, and its choice of
+the window `<CR>` and `dv` replace; the default preset is this plugin's own
+and may change. It adds `<C-v>`, `<C-x>` and `<C-t>` (open in a vertical
+split, a split or a tab), and asks which window to replace when there is
+more than one, with [nvim-window-picker](https://github.com/s1n7ax/nvim-window-picker)
+if it is installed, else with a letter in each statusline.
 
 `tree = false` gives the flat list (`paths` and `compact` then change
 nothing). `letters = true` puts back the status letters, and
