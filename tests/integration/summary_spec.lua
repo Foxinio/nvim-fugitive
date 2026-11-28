@@ -677,6 +677,7 @@ for _, look in ipairs(looks) do
         it("builtin: a letter per window, a diff counting as one", function()
           local repo, _, summary_win, plain = two("builtin")
           assert.equals(4, #wins())
+          local before = vim.wo[plain].statusline
           local seen = {}
           vim.fn.getcharstr = function()
             for _, w in ipairs(wins()) do
@@ -696,7 +697,7 @@ for _, look in ipairs(looks) do
           H.feed("<CR>")
           assert.equals(2, vim.tbl_count(seen))
           assert.equals(repo:path("d"), vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(plain)))
-          assert.equals("", vim.wo[plain].statusline)
+          assert.equals(before, vim.wo[plain].statusline)
           -- the diff is untouched
           assert.equals(2, diffs())
           -- choosing the diff replaces it whole; <Esc> opens nothing

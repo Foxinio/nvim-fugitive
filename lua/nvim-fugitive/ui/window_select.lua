@@ -18,7 +18,9 @@ local warned = false
 ---@param wins integer[]
 ---@return integer?
 function M.builtin(wins)
-  local saved = { laststatus = vim.o.laststatus }
+  local laststatus = vim.o.laststatus
+  ---@type table<integer, string>
+  local saved = {}
   local labels = {}
   vim.o.laststatus = 2
   for i, win in ipairs(wins) do
@@ -27,17 +29,18 @@ function M.builtin(wins)
       break
     end
     labels[char] = win
-    saved[win] = vim.wo[win].statusline
+    -- the window's own value ("" when it uses the global one)
+    saved[win] = vim.api.nvim_get_option_value("statusline", { win = win, scope = "local" })
     vim.wo[win].statusline = "%#FugitiveWindowPicker#%=" .. char .. "%="
   end
   vim.cmd("redraw")
   local ok, key = pcall(vim.fn.getcharstr)
   for win, value in pairs(saved) do
-    if type(win) == "number" and vim.api.nvim_win_is_valid(win) then
-      vim.wo[win].statusline = value
+    if vim.api.nvim_win_is_valid(win) then
+      vim.api.nvim_set_option_value("statusline", value, { win = win, scope = "local" })
     end
   end
-  vim.o.laststatus = saved.laststatus
+  vim.o.laststatus = laststatus
   vim.cmd("redraw")
   if not ok or type(key) ~= "string" then
     return nil
@@ -70,7 +73,7 @@ end
 
 ---The window to replace among `wins`, nil when cancelled.
 ---@param wins integer[] at least two
----@param how "window-picker"|"builtin"
+---@param how "window-picker"|"builtin"|"upstream" (as "builtin" but for the first)
 ---@return integer?
 function M.select(wins, how)
   if how == "window-picker" then
