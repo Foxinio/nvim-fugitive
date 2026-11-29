@@ -117,6 +117,18 @@ local function link_windows(wins)
   end
 end
 
+local next_group = 0
+
+---Mark the windows of one diff, so choosing a window to replace counts them
+---as one (M.groups, M.collapse).
+---@param wins integer[]
+local function tag_group(wins)
+  next_group = next_group + 1
+  for _, w in ipairs(wins) do
+    vim.w[w].fugitive_diff_group = next_group
+  end
+end
+
 ---@class fugitive.DiffOpts
 ---@field against? string object spec (commit or rev:path, :N:path)
 ---@field three_way? boolean
@@ -137,11 +149,6 @@ function M.split(opts)
   end
   -- a new diff replaces the one already open
   M.close_others(cur_win)
-  if vim.w[cur_win].fugitive_diff_owned == true then
-    -- opened by the summary for this diff: closed by the next one while it
-    -- still shows this buffer
-    vim.w[cur_win].fugitive_diff_owned = buf
-  end
   local mods_extra = (opts.mods or ""):gsub("vertical", ""):gsub("horizontal", "")
 
   -- three-way conflict layout
@@ -170,6 +177,7 @@ function M.split(opts)
       diffthis(cur_win)
       vim.b[buf].fugitive_diff_3way = true
       link_windows({ ow, cur_win, tw })
+      tag_group({ ow, cur_win, tw })
       vim.cmd("wincmd =")
       return
     end
@@ -209,6 +217,7 @@ function M.split(opts)
     vim.bo.bufhidden = "wipe"
   end
   diffthis(cur_win)
+  tag_group({ win, cur_win })
   -- like upstream: focus the new window unless ! (keep focus) was given
   vim.api.nvim_set_current_win(opts.keep_focus and cur_win or win)
 end
@@ -234,21 +243,12 @@ end
 
 ---End every fugitive diff of the current tab but in `keep`: at most one
 ---diff (two- or three-way) is open at once. Closes the side windows and the
----windows the summary opened for a diff; diffoff what our diffthis set.
+---diffoff what our diffthis set.
 ---@param keep integer window the new diff goes in
 function M.close_others(keep)
   unlink_merge_groups()
   for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-    if
-      win ~= keep
-      and vim.api.nvim_win_is_valid(win)
-      and (
-        is_side(win)
-        -- a split the summary opened for a diff, unless reused since for
-        -- another buffer
-        or vim.w[win].fugitive_diff_owned == vim.api.nvim_win_get_buf(win)
-      )
-    then
+    if win ~= keep and vim.api.nvim_win_is_valid(win) and is_side(win) then
       pcall(vim.api.nvim_win_close, win, false)
     end
   end
@@ -288,6 +288,55 @@ function M.close()
   if cur and vim.api.nvim_win_is_valid(cur) then
     vim.api.nvim_set_current_win(cur)
   end
+end
+
+---The diff group of `win`, while it is still in that diff.
+---@param win integer
+---@return integer?
+function M.group(win)
+  local g = vim.w[win].fugitive_diff_group
+  if g and vim.wo[win].diff then
+    return g
+  end
+end
+
+---`wins` with each diff group reduced to its first window.
+---@param wins integer[]
+---@return integer[]
+function M.one_per_group(wins)
+  local seen, out = {}, {}
+  for _, w in ipairs(wins) do
+    local g = M.group(w)
+    if not g or not seen[g] then
+      if g then
+        seen[g] = true
+      end
+      table.insert(out, w)
+    end
+  end
+  return out
+end
+
+---If `win` is in a diff, end it: close the other windows of its group and
+---diffoff `win`, so what opens in `win` replaces the whole diff.
+---@param win integer
+function M.collapse(win)
+  local g = M.group(win)
+  if not g then
+    return
+  end
+  unlink_merge_groups()
+  for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    if w ~= win and vim.w[w].fugitive_diff_group == g then
+      pcall(vim.api.nvim_win_close, w, false)
+    end
+  end
+  vim.api.nvim_win_call(win, function()
+    vim.cmd("diffoff")
+  end)
+  vim.w[win].fugitive_diff_group = nil
+  vim.w[win].fugitive_diff_side = nil
+  vim.w[win].fugitive_diff_restore = nil
 end
 
 ---:Gdiffsplit / :Gvdiffsplit / :Ghdiffsplit

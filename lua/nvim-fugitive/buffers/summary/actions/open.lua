@@ -95,27 +95,78 @@ function M.target(buf, lnum)
   return {}
 end
 
----Make the window that opening from the summary should use current: the
----last window visited in this tab, or a new split below the summary when
----there is none to reuse (only the summary, or a float/blame window).
+---Can opening from the summary replace what `win` shows? vim-fugitive's
+---s:UsableWin.
+---@param win integer
 ---@param buf integer summary buffer
----@return integer win
-function M.edit_window(buf)
-  local summary_win = vim.api.nvim_get_current_win()
-  local prev = vim.fn.win_getid(vim.fn.winnr("#"))
-  if
-    prev ~= 0
-    and prev ~= summary_win
-    and vim.api.nvim_win_is_valid(prev)
-    and vim.api.nvim_win_get_config(prev).relative == ""
-    and vim.api.nvim_win_get_buf(prev) ~= buf
-    and not vim.wo[prev].winfixbuf
-  then
-    vim.api.nvim_set_current_win(prev)
-    return prev
+---@return boolean
+function M.usable(win, buf)
+  if not vim.api.nvim_win_is_valid(win) or vim.api.nvim_win_get_config(win).relative ~= "" then
+    return false
   end
-  vim.cmd("belowright split")
-  return vim.api.nvim_get_current_win()
+  local b = vim.api.nvim_win_get_buf(win)
+  local bt = vim.bo[b].buftype
+  return b ~= buf
+    and vim.bo[b].filetype ~= "fugitive"
+    and not vim.wo[win].previewwindow
+    and not vim.wo[win].winfixwidth
+    and not vim.wo[win].winfixbuf
+    and vim.bo[b].filetype ~= "gitcommit"
+    and vim.bo[b].filetype ~= "gitrebase"
+    and bt ~= "nofile"
+    and bt ~= "help"
+    and bt ~= "quickfix"
+    and bt ~= "terminal"
+end
+
+---Make current the window an open from the summary replaces, and end the
+---diff it is in, so the new view replaces the whole diff. Returns nil when
+---the user cancelled the choice.
+---
+---With `summary.target = "upstream"` it is vim-fugitive's s:BlurStatus: the
+---previous window if usable, else the first usable one, else a new window
+---below. Otherwise ui/window_select.lua asks among the usable windows (a
+---fugitive diff counts as one), when there is more than one.
+---@param buf integer summary buffer
+---@return integer? win
+function M.edit_window(buf)
+  local how = (require("nvim-fugitive.config").get().summary or {}).target or "window-picker"
+  local wins = {}
+  if how == "upstream" then
+    local order = { vim.fn.winnr("#") }
+    for nr = 1, vim.fn.winnr("$") do
+      table.insert(order, nr)
+    end
+    for _, nr in ipairs(order) do
+      local w = vim.fn.win_getid(nr)
+      if w ~= 0 and M.usable(w, buf) then
+        wins = { w }
+        break
+      end
+    end
+  else
+    for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+      if M.usable(w, buf) then
+        table.insert(wins, w)
+      end
+    end
+    wins = require("nvim-fugitive.buffers.diffsplit").one_per_group(wins)
+  end
+  local win
+  if #wins == 0 then
+    vim.cmd("belowright new")
+    return vim.api.nvim_get_current_win()
+  elseif #wins == 1 then
+    win = wins[1]
+  else
+    win = require("nvim-fugitive.ui.window_select").select(wins, how)
+    if not win or not vim.api.nvim_win_is_valid(win) then
+      return nil
+    end
+  end
+  require("nvim-fugitive.buffers.diffsplit").collapse(win)
+  vim.api.nvim_set_current_win(win)
+  return win
 end
 
 function M.open(buf, how)
@@ -154,13 +205,24 @@ function M.open(buf, how)
     notify.warn("nothing to open under the cursor")
     return
   end
-  if how == "edit" then
-    M.edit_window(buf)
+  if how == "edit" or how == "left" or how == "above" then
+    if not M.edit_window(buf) then
+      return
+    end
   elseif how == "split" then
     -- below the summary, whatever 'splitbelow' says
     how = "below"
   end
   require("nvim-fugitive.buffers.reader").open(t.target, how, t.lnum)
+  if
+    (how == "edit" or how == "left" or how == "above")
+    and vim.wo.diff
+    and not vim.w.fugitive_diff_group
+  then
+    -- the buffer brought 'diff' from a window of a diff it is in: this one
+    -- is not part of that diff
+    vim.cmd("diffoff")
+  end
 end
 
 -- ---------------------------------------------------------------------------
@@ -184,10 +246,10 @@ function M.diff(buf, layout)
     notify.warn("nothing to diff for " .. e.path)
     return
   end
-  -- in a new split below, like `o`: the summary and the other windows stay;
-  -- the next diff closes this one (diffsplit.close_others)
-  vim.cmd("belowright split")
-  vim.w.fugitive_diff_owned = true
+  -- in the window <CR> would use, replacing what it shows (a diff included)
+  if not M.edit_window(buf) then
+    return
+  end
   if i.section == "Unmerged" then
     vim.cmd("edit " .. vim.fn.fnameescape(repo:abs(e.path)))
     return ds.split({ three_way = true, layout = layout })

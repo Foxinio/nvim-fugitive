@@ -207,6 +207,8 @@ function M.open(target, how, lnum)
     edit = "edit",
     split = "split",
     below = "belowright split",
+    left = "aboveleft vsplit",
+    above = "aboveleft split",
     vsplit = "vsplit",
     tab = "tabedit",
     pedit = "pedit",

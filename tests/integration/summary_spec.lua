@@ -560,7 +560,9 @@ for _, look in ipairs(looks) do
         assert.equals(buf, vim.api.nvim_win_get_buf(summary_win))
       end)
 
-      it("two- and three-way diffs: a split below, keeping the other windows", function()
+      ---A merge conflict in c, a change in d, and o open next to a vertical
+      ---summary. Returns repo, summary buf, summary window, the other window.
+      local function layout()
         local repo = H.repo({ files = { ["c"] = "base\n", ["d"] = "d\n", ["o"] = "o\n" } })
         repo:git("checkout", "-q", "-b", "topic")
         repo:commit("topic", { ["c"] = "topic\n" })
@@ -577,124 +579,206 @@ for _, look in ipairs(looks) do
         H.wait(function()
           return summary.state(buf) ~= nil and summary.state(buf).tick > 0
         end)
-        local summary_win = vim.api.nvim_get_current_win()
-        local function untouched()
-          assert.equals(buf, vim.api.nvim_win_get_buf(summary_win))
-          assert.equals(
-            repo:path("o"),
-            vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(original))
-          )
-        end
+        return repo, buf, vim.api.nvim_get_current_win(), original
+      end
+      local function others(summary_win)
+        return vim.tbl_filter(function(w)
+          return w ~= summary_win
+        end, wins())
+      end
+      local function diffs()
+        return #vim.tbl_filter(function(w)
+          return vim.wo[w].diff
+        end, wins())
+      end
 
-        goto_line("^U c$")
-        H.feed("dd")
-        -- original + summary + ours, work tree, theirs below the summary
-        assert.equals(5, #wins())
-        untouched()
-        local merge = {}
-        for _, w in ipairs(wins()) do
-          if w ~= summary_win and w ~= original then
-            assert.is_true(row(w) > row(summary_win))
-            assert.is_true(vim.wo[w].diff)
-            table.insert(merge, w)
-          end
-        end
-        assert.equals(3, #merge)
-        -- closing any one of the three closes the others
-        vim.api.nvim_win_close(merge[1], false)
-        H.wait(function()
-          return #wins() == 2
-        end, "merge windows closed")
-        untouched()
-
-        -- dq closes the sides only, keeping the work tree file
-        vim.api.nvim_set_current_win(summary_win)
-        goto_line("^U c$")
-        H.feed("dd")
-        assert.equals(5, #wins())
-        local work = vim.api.nvim_get_current_win()
-        vim.api.nvim_set_current_win(summary_win)
-        H.feed("dq")
-        vim.wait(50)
-        assert.equals(3, #wins())
-        assert.equals(repo:path("c"), vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(work)))
-        assert.is_false(vim.wo[work].diff)
-        vim.api.nvim_win_close(work, false)
-        untouched()
-
-        -- a two-way diff: a split below too
-        vim.api.nvim_set_current_win(summary_win)
-        goto_line("^M d$")
-        H.feed("dv")
-        -- index | work tree, below the summary
-        assert.equals(4, #wins())
-        untouched()
-        local found = 0
-        for _, w in ipairs(wins()) do
-          if w ~= summary_win and w ~= original then
-            found = found + 1
-            assert.is_true(vim.wo[w].diff)
-            assert.is_true(row(w) > row(summary_win))
-          end
-        end
-        assert.equals(2, found)
-        assert.truthy(vim.fn.bufwinid(repo:path("d")) ~= -1)
-      end)
-
-      it("a new diff replaces the one already open", function()
-        local repo = H.repo({ files = { ["c"] = "base\n", ["d"] = "d\n", ["o"] = "o\n" } })
-        repo:git("checkout", "-q", "-b", "topic")
-        repo:commit("topic", { ["c"] = "topic\n" })
-        repo:git("checkout", "-q", "main")
-        repo:commit("main", { ["c"] = "main\n" })
-        repo:git("merge", "topic", { allow_fail = true })
-        repo:write("d", "D\n")
-        vim.cmd("only")
-        vim.cmd("cd " .. repo.root)
-        vim.cmd("edit o")
-        local original = vim.api.nvim_get_current_win()
-        vim.cmd("vertical Git")
-        local buf = vim.api.nvim_get_current_buf()
-        H.wait(function()
-          return summary.state(buf) ~= nil and summary.state(buf).tick > 0
-        end)
-        local summary_win = vim.api.nvim_get_current_win()
-        local function diff_wins()
-          local n = 0
-          for _, w in ipairs(wins()) do
-            if w ~= summary_win and w ~= original then
-              assert.is_true(vim.wo[w].diff)
-              n = n + 1
-            end
-          end
-          return n
-        end
-        local function again(pattern, keys)
+      it("<CR>, then dv, dd, <CR>: each replaces what the last opened", function()
+        local repo, buf, summary_win = layout()
+        local function press(pattern, keys)
           vim.api.nvim_set_current_win(summary_win)
           goto_line(pattern)
           H.feed(keys)
           vim.wait(50)
           assert.equals(buf, vim.api.nvim_win_get_buf(summary_win))
-          assert.equals(
-            repo:path("o"),
-            vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(original))
-          )
+        end
+        press("^M d$", "<CR>")
+        assert.equals(2, #wins())
+        assert.equals(
+          repo:path("d"),
+          vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(others(summary_win)[1]))
+        )
+        -- the diff replaces the file
+        press("^M d$", "dv")
+        assert.equals(3, #wins())
+        assert.equals(2, diffs())
+        -- the three-way diff replaces the two-way one, twice
+        press("^U c$", "dd")
+        assert.equals(4, #wins())
+        assert.equals(3, diffs())
+        press("^U c$", "dd")
+        assert.equals(4, #wins())
+        -- closing one of the three closes the others
+        local merge = others(summary_win)
+        vim.api.nvim_win_close(merge[1], false)
+        H.wait(function()
+          return #wins() == 1
+        end, "merge windows closed")
+        assert.equals(buf, vim.api.nvim_win_get_buf(summary_win))
+        -- with no other window, a new one below
+        press("^M d$", "dv")
+        assert.equals(3, #wins())
+        for _, w in ipairs(others(summary_win)) do
+          assert.is_true(row(w) > row(summary_win))
+        end
+        -- and <CR> replaces the whole diff
+        press("^M d$", "<CR>")
+        assert.equals(2, #wins())
+        assert.equals(0, diffs())
+        -- dq keeps the work tree file
+        press("^U c$", "dd")
+        assert.equals(4, #wins())
+        vim.api.nvim_set_current_win(summary_win)
+        H.feed("dq")
+        vim.wait(50)
+        assert.equals(2, #wins())
+        assert.equals(0, diffs())
+        assert.equals(
+          repo:path("c"),
+          vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(others(summary_win)[1]))
+        )
+      end)
+
+      describe("with more than one window", function()
+        local saved
+        before_each(function()
+          saved = { getcharstr = vim.fn.getcharstr, picker = package.loaded["window-picker"] }
+        end)
+        after_each(function()
+          vim.fn.getcharstr = saved.getcharstr
+          package.loaded["window-picker"] = saved.picker
+        end)
+
+        ---layout(), with o split in two: one half shows a diff of d.
+        local function two(target)
+          require("nvim-fugitive.config").set({
+            summary = vim.tbl_extend("force", look.summary, { target = target }),
+          })
+          local repo, buf, summary_win, original = layout()
+          vim.api.nvim_set_current_win(original)
+          vim.cmd("belowright split")
+          local plain = vim.api.nvim_get_current_win()
+          vim.api.nvim_set_current_win(original)
+          vim.cmd("edit d")
+          require("nvim-fugitive.buffers.diffsplit").split({ layout = "vertical" })
+          vim.api.nvim_set_current_win(summary_win)
+          return repo, buf, summary_win, plain
         end
 
-        -- the three-way diff twice: one layout of three windows, not two
-        again("^U c$", "dd")
-        assert.equals(3, diff_wins())
-        again("^U c$", "dd")
-        assert.equals(3, diff_wins())
-        assert.equals(5, #wins())
-        -- a two-way diff replaces it
-        again("^M d$", "dv")
-        assert.equals(2, diff_wins())
-        assert.equals(4, #wins())
-        -- and the three-way diff replaces that
-        again("^U c$", "dd")
-        assert.equals(3, diff_wins())
-        assert.equals(5, #wins())
+        it("builtin: a letter per window, a diff counting as one", function()
+          local repo, _, summary_win, plain = two("builtin")
+          assert.equals(4, #wins())
+          local before = vim.wo[plain].statusline
+          local seen = {}
+          vim.fn.getcharstr = function()
+            for _, w in ipairs(wins()) do
+              local label = vim.wo[w].statusline:match("#%%=(%w)%%=$")
+              if label then
+                seen[label] = w
+              end
+            end
+            for label, w in pairs(seen) do
+              if w == plain then
+                return label:lower()
+              end
+            end
+            return "\27"
+          end
+          goto_line("^M d$")
+          H.feed("<CR>")
+          assert.equals(2, vim.tbl_count(seen))
+          assert.equals(repo:path("d"), vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(plain)))
+          assert.equals(before, vim.wo[plain].statusline)
+          -- the diff is untouched
+          assert.equals(2, diffs())
+          -- choosing the diff replaces it whole; <Esc> opens nothing
+          vim.fn.getcharstr = function()
+            return "\27"
+          end
+          vim.api.nvim_set_current_win(summary_win)
+          goto_line("^U c$")
+          H.feed("<CR>")
+          assert.equals(4, #wins())
+          vim.fn.getcharstr = function()
+            for label, w in pairs(seen) do
+              if w ~= plain then
+                return label
+              end
+            end
+          end
+          vim.api.nvim_set_current_win(summary_win)
+          H.feed("<CR>")
+          assert.equals(3, #wins())
+          assert.equals(0, diffs())
+          assert.truthy(vim.fn.bufwinid(repo:path("c")) ~= -1)
+        end)
+
+        it("window-picker: given the candidates, its choice used", function()
+          local repo, _, _, plain = two("window-picker")
+          local offered
+          package.loaded["window-picker"] = {
+            pick_window = function(opts)
+              offered = opts.filter_func(wins())
+              return plain
+            end,
+          }
+          goto_line("^M d$")
+          H.feed("<CR>")
+          assert.equals(2, #offered)
+          assert.truthy(vim.tbl_contains(offered, plain))
+          assert.equals(repo:path("d"), vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(plain)))
+        end)
+
+        it("upstream: the previous window, no question", function()
+          local repo, _, summary_win, plain = two("upstream")
+          vim.fn.getcharstr = function()
+            error("asked")
+          end
+          vim.api.nvim_set_current_win(plain)
+          vim.api.nvim_set_current_win(summary_win)
+          goto_line("^M d$")
+          H.feed("<CR>")
+          assert.equals(repo:path("d"), vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(plain)))
+          assert.equals(4, #wins())
+        end)
+
+        it("<C-v> and <C-x> split the chosen window, <C-t> opens a tab", function()
+          local repo, _, summary_win, plain = two("window-picker")
+          package.loaded["window-picker"] = {
+            pick_window = function()
+              return plain
+            end,
+          }
+          local width = vim.api.nvim_win_get_width(plain)
+          goto_line("^M d$")
+          H.feed("<C-v>")
+          local left = vim.api.nvim_get_current_win()
+          assert.equals(repo:path("d"), vim.api.nvim_buf_get_name(0))
+          assert.equals(repo:path("o"), vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(plain)))
+          assert.is_true(
+            vim.api.nvim_win_get_position(left)[2] < vim.api.nvim_win_get_position(plain)[2]
+          )
+          assert.is_true(vim.api.nvim_win_get_width(plain) < width)
+          vim.api.nvim_set_current_win(summary_win)
+          H.feed("<C-x>")
+          local top = vim.api.nvim_get_current_win()
+          assert.equals(repo:path("d"), vim.api.nvim_buf_get_name(0))
+          assert.is_true(row(top) < row(plain))
+          vim.api.nvim_set_current_win(summary_win)
+          local tabs = #vim.api.nvim_list_tabpages()
+          H.feed("<C-t>")
+          assert.equals(tabs + 1, #vim.api.nvim_list_tabpages())
+          vim.cmd("tabclose")
+        end)
       end)
     end)
 

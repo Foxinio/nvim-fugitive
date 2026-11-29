@@ -254,6 +254,16 @@ M.list = {
     run = n(A.open, "vsplit"),
   },
   {
+    name = "open_left",
+    desc = "Split the chosen window vertically, the file on the left",
+    run = n(A.open, "left"),
+  },
+  {
+    name = "open_above",
+    desc = "Split the chosen window, the file on top",
+    run = n(A.open, "above"),
+  },
+  {
     name = "open_tab",
     desc = "Open in a tab",
     run = n(A.open, "tab"),

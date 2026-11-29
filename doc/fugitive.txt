@@ -470,6 +470,10 @@ The `summary` options (|fugitive-config|):
               `status = { color = { to = "name" } }`.
   hints       true (default): greyed key hints after section headings;
               false: none.
+  target      Which window <CR>, <C-v>, <C-x> and the d maps replace
+              (|fugitive-summary-target|): "window-picker" (default),
+              "builtin" or "upstream". The upstream key preset makes it
+              "upstream" unless you set it.
 
 The status colours come from your colorscheme: each file name's
 background is the colour your inline diffs use for the same kind of change,
@@ -545,11 +549,15 @@ hunk is staged, unstaged or discarded.
 
 Navigation maps ~
   <CR>        Open the file, the index version, the commit or the ref under
-              the cursor, in the window you were in last (a new split
-              below the summary when there is none), so the summary stays.
-              On a diff line, open the matching version at that line. On a
-              submodule, open the submodule's own summary.
+              the cursor in place of another window of the tab
+              (|fugitive-summary-target|), so the summary stays. On a diff
+              line, open the matching version at that line. On a submodule,
+              open the submodule's own summary.
   <2-LeftMouse>  The same as <CR>.
+  <C-v>       Split the window <CR> would replace vertically, the file on
+              the left. Default preset only.
+  <C-x>       Split it horizontally, the file on top. Default preset only.
+  <C-t>       Open in a new tab (as O). Default preset only.
   o  gO  O    Open in a split below, a vertical split or a tab.
   p           Open in the preview window.
   f           Open in the big float (|fugitive-float|); it closes with :q
@@ -572,12 +580,28 @@ Navigation maps ~
 
 Diff maps ~
   dd  dv  ds  dh  Run |:Gdiffsplit| (vertical or horizontal) on the file,
-                  in a new split below the summary (the other windows stay).
+                  in the window <CR> would replace (|fugitive-summary-target|).
                   On an unmerged file this opens the three-way layout, whose
                   three windows close together. A new diff replaces the one
                   already open: at most one is open at once.
   dp              Show `git diff` of the file in the pager float.
   dq              Close the diff windows.
+
+                                                *fugitive-summary-target*
+Which window an open replaces ~
+<CR>, <C-v>, <C-x> and the d maps put what they open in place of another
+window of the tab. A diff fugitive opened counts as one window: choosing it
+closes its other windows, so the new file replaces the whole diff.
+Candidates are normal windows: not the summary, a float, the preview
+window, help, quickfix, a terminal, a commit message or a nofile buffer,
+nor one with 'winfixbuf' or 'winfixwidth'. With none, a new window opens
+below. With one, it is used. With more, `summary.target` decides:
+  "window-picker"  Ask with s1n7ax/nvim-window-picker (an optional
+                   dependency); "builtin" when it is not installed.
+  "builtin"        A letter in each candidate's statusline; type it, or
+                   <Esc> to open nothing. Highlight: FugitiveWindowPicker.
+  "upstream"       No question, as vim-fugitive: the previous window if it
+                   is a candidate, else the first candidate.
 
 Commit maps ~
   cc   commit                   ca   commit --amend
