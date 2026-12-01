@@ -21,7 +21,7 @@ local M = {}
 ---@field long_running string[] subcommands that run as overseer tasks
 ---@field browse {hosts: table<string, string>, providers: table<string, function>}
 ---@field integrations {telescope: boolean, overseer: boolean, gitsigns: boolean}
----@field summary {window: "split"|"vsplit"|"tab"|"current", log_limit: integer, tree: boolean, compact: boolean, paths: "name"|"full", status: fugitive.StatusStyle, hints: boolean, target: "window-picker"|"builtin"|"upstream"}
+---@field summary {window: "split"|"vsplit"|"tab"|"current", size: number|false, log_limit: integer, tree: boolean, compact: boolean, paths: "name"|"full", status: fugitive.StatusStyle, hints: boolean, target: "window-picker"|"builtin"|"upstream"}
 ---@field args table<string, string[]> default arguments per subcommand ("sub" or "sub word")
 
 ---@type fugitive.Config
@@ -279,6 +279,8 @@ M.defaults = {
   integrations = { telescope = true, overseer = true, gitsigns = true },
   summary = {
     window = "split",
+    -- the split's share of the tab (or lines/columns); false: half
+    size = 0.2,
     log_limit = 256,
     tree = true,
     compact = true,
@@ -604,6 +606,17 @@ local function validate(opts)
     end
   end
   one_of("summary.paths", summary.paths, { "name", "full" })
+  if
+    summary.size ~= nil
+    and summary.size ~= false
+    and (type(summary.size) ~= "number" or summary.size <= 0)
+  then
+    error(
+      "fugitive: summary.size must be a number above 0 (a fraction below 1) or false, not "
+        .. vim.inspect(summary.size),
+      0
+    )
+  end
   local status = summary.status
   if type(status) == "string" then
     error(
