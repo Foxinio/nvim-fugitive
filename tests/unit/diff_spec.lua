@@ -137,3 +137,39 @@ describe("diff.build_patch", function()
     assert.equals("@@ -1,2 +1,1 @@\n a\n-b\n\\ No newline at end of file\n", p:match("(@@.*)$"))
   end)
 end)
+
+describe("combined (--cc) hunks", function()
+  local cc = {
+    "diff --cc c",
+    "index 6078bde,d3990f5..0000000",
+    "--- a/c",
+    "+++ b/c",
+    "@@@ -1,7 -1,7 +1,11 @@@",
+    "  1",
+    "++<<<<<<< HEAD",
+    " +M",
+    "++=======",
+    "+ T",
+    "- X",
+    " -Y",
+    "++>>>>>>> topic",
+    "  5",
+  }
+
+  it("reads the result's start and the number of parents", function()
+    local hunk = diff.parse(cc)[1].hunks[1]
+    assert.is_true(hunk.combined)
+    assert.equals(2, hunk.parents)
+    assert.equals(1, hunk.new_start)
+    assert.equals(11, hunk.new_count)
+  end)
+
+  it("numbers the result's lines, not the lines a parent had", function()
+    local nums = diff.line_numbers(diff.parse(cc)[1].hunks[1])
+    local new = {}
+    for i = 1, #nums do
+      new[i] = nums[i].new or false
+    end
+    assert.same({ 1, 2, 3, 4, 5, false, false, 6, 7 }, new)
+  end)
+end)

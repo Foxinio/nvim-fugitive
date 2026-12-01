@@ -10,6 +10,7 @@ local M = {}
 ---@field new_count integer
 ---@field lines string[] body lines (" ", "+", "-", "\\" prefixed)
 ---@field combined boolean? a --cc hunk (read-only)
+---@field parents integer? prefix columns of a --cc hunk
 ---@field submodule boolean? a `--submodule=log` shortlog pseudo-hunk
 
 ---@class fugitive.FileDiff
@@ -69,15 +70,19 @@ function M.parse_hunk_header(line)
       lines = {},
     }
   end
-  if line:match("^@@@+ ") then
+  local ats = line:match("^(@@@+) ")
+  if ats then
+    -- @@@ -a,b -c,d +e,f @@@: one "-" range per parent, then the result
+    local rs, rc = line:match("^@+[ %d,%-]* %+(%d+),?(%d*) @")
     return {
       header = line,
       old_start = 0,
       old_count = 0,
-      new_start = 0,
-      new_count = 0,
+      new_start = tonumber(rs) or 0,
+      new_count = rs and (rc == "" and 1 or tonumber(rc)) or 0,
       lines = {},
       combined = true,
+      parents = #ats - 1,
     }
   end
 end
@@ -188,6 +193,21 @@ end
 function M.line_numbers(hunk)
   local out = {}
   local o, n = hunk.old_start, hunk.new_start
+  if hunk.combined then
+    -- one prefix column per parent: a "-" in any of them is not in the
+    -- result; old numbers differ per parent and are not given
+    local width = hunk.parents or 2
+    for i, l in ipairs(hunk.lines) do
+      local prefix = l:sub(1, width)
+      if prefix:find("-", 1, true) or l:sub(1, 1) == "\\" then
+        out[i] = {}
+      else
+        out[i] = { new = n }
+        n = n + 1
+      end
+    end
+    return out
+  end
   for i, l in ipairs(hunk.lines) do
     local c = l:sub(1, 1)
     if c == "-" then
