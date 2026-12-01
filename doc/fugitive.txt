@@ -94,7 +94,7 @@ Calling setup is optional; without it the defaults below apply. >lua
                      "submodule update", "lfs" },
     browse = { hosts = {}, providers = {} },  -- |fugitive-browse|
     integrations = { telescope = true, overseer = true, gitsigns = true },
-    summary = { window = "split", log_limit = 256, tree = true,
+    summary = { window = "split", size = 0.2, log_limit = 256, tree = true,
                 compact = true, paths = "full",
                 status = { letters = false, color = { enabled = true,
                            from = "name", to = "line" } } },
@@ -138,6 +138,10 @@ maps). Maps inside fugitive's own buffers are always set.
                         with 'splitbelow'), or with `summary.window =
                         "vsplit"` down the left (the right with
                         'splitright'), not inside the window you are in.
+                        It takes `summary.size` of the tab (20% by
+                        default, at least 10 lines or 20 columns) and
+                        keeps it when other windows open ('winfixheight';
+                        'winfixwidth' for a vertical split).
                         Command modifiers such as |:vertical|, |:botright|
                         or |:tab| control the window.
 
@@ -468,6 +472,9 @@ The `summary` options (|fugitive-config|):
               blanks stay). Directory lines are never coloured. A
               partial table keeps the other defaults:
               `status = { color = { to = "name" } }`.
+  size        The split's share of the tab: 0.2 (default) is 20% of its
+              height (width with `window = "vsplit"`); 1 or more is a
+              number of lines (columns); false: half, like upstream.
   hints       true (default): greyed key hints after section headings;
               false: none.
   target      Which window <CR>, <C-v>, <C-x> and the d maps replace
