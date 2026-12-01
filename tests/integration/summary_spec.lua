@@ -782,6 +782,45 @@ for _, look in ipairs(looks) do
       end)
     end)
 
+    it("opens a conflict's and a hunk's lines at that line, with <CR> and d maps", function()
+      local eight = "1\n2\n3\n4\n5\n6\n7\n8\n"
+      local repo = H.repo({ files = { ["c"] = eight, ["d"] = eight } })
+      repo:git("checkout", "-q", "-b", "topic")
+      repo:commit("topic", { ["c"] = (eight:gsub("4", "T")) })
+      repo:git("checkout", "-q", "main")
+      repo:commit("main", { ["c"] = (eight:gsub("4", "M")) })
+      repo:git("merge", "topic", { allow_fail = true })
+      repo:write("d", (eight:gsub("6", "six")))
+      vim.cmd("only")
+      local buf = open(repo)
+      local summary_win = vim.api.nvim_get_current_win()
+      local function expand(pattern)
+        vim.api.nvim_set_current_win(summary_win)
+        goto_line(pattern)
+        after(buf, function()
+          H.feed("=")
+        end)
+      end
+      ---Press `keys` on the line matching `pattern`; the line the window
+      ---showing `file` is on after.
+      local function line_after(pattern, keys, file)
+        vim.api.nvim_set_current_win(summary_win)
+        goto_line(pattern)
+        H.feed(keys)
+        vim.wait(50)
+        local w = vim.fn.bufwinid(repo:path(file))
+        assert.is_true(w ~= -1, file .. " not shown")
+        return vim.api.nvim_win_get_cursor(w)[1]
+      end
+      expand("^U c$")
+      -- work tree c: 1 2 3 <<<<<<< M ======= T >>>>>>> 5 …
+      assert.equals(4, line_after("<<<<<<< HEAD", "<CR>", "c"))
+      assert.equals(7, line_after("^%+ T$", "<CR>", "c"))
+      assert.equals(5, line_after("^ %+M$", "dd", "c"))
+      expand("^M d$")
+      assert.equals(6, line_after("^%+six$", "dv", "d"))
+    end)
+
     it("opens the thing under the cursor in a float with f", function()
       local repo = H.repo({ files = { ["a"] = "a\n" } })
       repo:write("a", "A\n")
