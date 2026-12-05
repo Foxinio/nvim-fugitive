@@ -11,6 +11,25 @@ vim.opt.shadafile = "NONE"
 vim.opt.more = false
 package.path = root .. "/tests/?.lua;" .. root .. "/tests/?/init.lua;" .. package.path
 
+-- `make coverage`: count the plugin's lines run, in every test process. Stats
+-- add up in one file (see .luacov); :cq, which ends plenary's child
+-- processes, still runs VimLeavePre.
+if vim.env.FUGITIVE_COVERAGE == "1" then
+  package.path = deps .. "/luacov/src/?.lua;" .. package.path
+  local cwd = vim.fn.getcwd()
+  vim.fn.chdir(root)
+  require("luacov.runner").init(root .. "/.luacov")
+  vim.fn.chdir(cwd)
+  vim.api.nvim_create_autocmd("VimLeavePre", {
+    callback = function()
+      local c = vim.fn.getcwd()
+      vim.fn.chdir(root)
+      require("luacov.runner").shutdown()
+      vim.fn.chdir(c)
+    end,
+  })
+end
+
 -- Keep inherited Git paths, config, hooks and editors out of fixture repositories.
 for name in pairs(vim.fn.environ()) do
   if name:match("^GIT_") then

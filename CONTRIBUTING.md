@@ -19,6 +19,7 @@ make test     # unit + integration suites (plenary-busted, headless)
 make unit     # tests/unit only: pure modules, no buffers
 make integration
 make parity   # compare with upstream vim-fugitive: UPSTREAM=../vim-fugitive
+make coverage # line coverage of all suites (luacov): UPSTREAM=... adds parity
 make lint     # stylua --check, selene, lua-language-server on lua/
 make format   # stylua
 ```
@@ -90,9 +91,21 @@ Principles (see [project.md](project.md) §6): one git execution layer
 buffers, integrations loaded lazily with `pcall(require, …)`, and every
 mutation ends in `User FugitiveChanged`.
 
+## Coverage
+
+`make coverage` runs unit, integration and (when `UPSTREAM` is a checkout)
+parity tests with luacov counting the plugin's lines (`lua/nvim-fugitive`,
+`plugin`, `ftplugin`), then prints a table of files sorted by coverage. The
+line-by-line report is `.tests/coverage/luacov.report.out`.
+
+It fails when the total drops below the floor in `.coverage-min`. When a
+change raises coverage, raise the floor in the same PR (rounded down). Lower
+it only with a reason in the PR. CI runs it as the `coverage` job, with the
+table in the job summary and the report as an artifact.
+
 ## Commits
 
 Small commits, one topic each, with tests and `doc/fugitive.txt` updated in
 the same commit. `make test` and `make lint` must pass. CI runs the suites
 on Neovim stable and nightly (Linux), a job pinned to git 2.40,
-the parity harness and lint.
+the parity harness, coverage and lint.

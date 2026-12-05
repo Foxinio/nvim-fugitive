@@ -58,6 +58,28 @@ jobs:
           version: stable
       - run: make parity UPSTREAM=upstream
 
+  coverage:
+    name: coverage (floor in .coverage-min)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: tpope/vim-fugitive
+          path: upstream
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: stable
+      # posts the per-file table to the job summary; fails below the floor
+      - run: make coverage UPSTREAM=upstream
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report
+          path: .tests/coverage/luacov.report.out
+          if-no-files-found: ignore
+
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -66,13 +88,13 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           version: 2.0.2
-          args: --check lua plugin tests
+          args: --check lua plugin tests scripts
       # selene-action's repository is gone: use selene's own release
       - name: selene
         run: |
           curl -fsSL --retry 5 --retry-all-errors -o /tmp/selene.zip https://github.com/Kampfkarren/selene/releases/download/0.29.0/selene-0.29.0-linux.zip
           unzip -q /tmp/selene.zip -d /tmp/selene && chmod +x /tmp/selene/selene
-          /tmp/selene/selene lua plugin
+          /tmp/selene/selene lua plugin scripts
       - uses: rhysd/action-setup-vim@v1
         with:
           neovim: true
