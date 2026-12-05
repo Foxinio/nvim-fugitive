@@ -103,6 +103,11 @@ change raises coverage, raise the floor in the same PR (rounded down). Lower
 it only with a reason in the PR. CI runs it as the `coverage` job, with the
 table in the job summary and the report as an artifact.
 
+On a PR, the job also comments a table: total coverage and coverage of the
+lines the PR changes, for all files and for each changed file. It edits the
+same comment on every push. To see it locally:
+`make coverage COVERAGE_BASE=origin/main`, then `.tests/coverage/comment.md`.
+
 ## Commits
 
 Small commits, one topic each, with tests and `doc/fugitive.txt` updated in

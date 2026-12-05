@@ -5,6 +5,11 @@
 --
 -- Run with `nvim -l scripts/coverage.lua` from the repository root; with
 -- GITHUB_STEP_SUMMARY set, the table also goes to the CI job summary.
+--
+-- With COVERAGE_BASE set (a git revision, e.g. origin/main) it also writes
+-- .tests/coverage/comment.md: total coverage and coverage of the lines changed
+-- since COVERAGE_BASE, for all files and per changed file. CI posts it on the
+-- PR.
 local root = vim.fn.getcwd()
 package.path = root .. "/.deps/luacov/src/?.lua;" .. package.path
 
@@ -33,7 +38,28 @@ if vim.fn.filereadable(config.statsfile) == 0 then
   )
   os.exit(1)
 end
-require("luacov.reporter").report()
+-- the default report, also noting each code line's status: true hit, false missed
+local reporter = require("luacov.reporter")
+local status = {} ---@type table<string, table<integer, boolean>>
+local function rel(file)
+  return file:sub(1, #root + 1) == root .. "/" and file:sub(#root + 2) or file
+end
+local function mark(file, lineno, hit)
+  local f = rel(file)
+  status[f] = status[f] or {}
+  status[f][lineno] = hit
+end
+local Recorder = setmetatable({}, reporter.DefaultReporter)
+Recorder.__index = Recorder
+function Recorder:on_hit_line(file, lineno, ...)
+  mark(file, lineno, true)
+  return reporter.DefaultReporter.on_hit_line(self, file, lineno, ...)
+end
+function Recorder:on_mis_line(file, lineno, ...)
+  mark(file, lineno, false)
+  return reporter.DefaultReporter.on_mis_line(self, file, lineno, ...)
+end
+reporter.report(Recorder)
 
 -- The report ends with a summary: "file  hits  missed  coverage%" per file,
 -- then a "Total" line.
@@ -49,8 +75,8 @@ for line in io.lines(config.reportfile) do
     if file == "Total" then
       total = { hits = tonumber(hits), missed = tonumber(missed), pct = tonumber(pct) }
     elseif file then
-      local tested = file:sub(1, #root + 1) == root .. "/"
-      file = tested and file:sub(#root + 2) or file
+      local tested = file ~= rel(file)
+      file = rel(file)
       if tested or not by_file[file] then
         by_file[file] =
           { file = file, hits = tonumber(hits), missed = tonumber(missed), pct = tonumber(pct) }
@@ -113,4 +139,114 @@ if vim.env.GITHUB_STEP_SUMMARY and vim.env.GITHUB_STEP_SUMMARY ~= "" then
     f:close()
   end
 end
+
+-- Coverage of the changes: the lines each file has new since COVERAGE_BASE,
+-- read from `git diff -U0` hunk headers (@@ -a,b +c,d @@: d lines from c).
+local base = vim.env.COVERAGE_BASE
+if base and base ~= "" then
+  local diff = vim
+    .system({
+      "git",
+      "diff",
+      "-U0",
+      "--no-renames",
+      "--no-color",
+      base .. "...HEAD",
+      "--",
+      "lua",
+      "plugin",
+      "ftplugin",
+    }, { text = true })
+    :wait()
+  if diff.code ~= 0 then
+    io.write("coverage: git diff against " .. base .. " failed: " .. (diff.stderr or "") .. "\n")
+    os.exit(1)
+  end
+  local changed, order, file = {}, {}, nil
+  for l in vim.gsplit(diff.stdout, "\n", { plain = true }) do
+    local path = l:match("^%+%+%+ b/(.+)$")
+    if path then
+      file = path:match("%.lua$") and path or nil
+      if file and not changed[file] then
+        changed[file] = {}
+        table.insert(order, file)
+      end
+    elseif l:match("^%+%+%+ /dev/null") then
+      file = nil -- deleted
+    elseif file then
+      local start, count = l:match("^@@ %-%S+ %+(%d+),?(%d*) @@")
+      if start then
+        start, count = tonumber(start), count == "" and 1 or tonumber(count)
+        for n = start, start + count - 1 do
+          changed[file][n] = true
+        end
+      end
+    end
+  end
+  table.sort(order)
+
+  local function pct(hit, all)
+    return all > 0 and string.format("%.1f%%", 100 * hit / all) or "–"
+  end
+  local function changes(hit, all)
+    return all > 0 and string.format("%s (%d/%d)", pct(hit, all), hit, all) or "–"
+  end
+  local out, all_hit, all_code = {}, 0, 0
+  for _, f in ipairs(order) do
+    local hit, code = 0, 0
+    for n in pairs(changed[f]) do
+      local st = (status[f] or {})[n]
+      if st ~= nil then
+        code = code + 1
+        hit = hit + (st and 1 or 0)
+      end
+    end
+    all_hit, all_code = all_hit + hit, all_code + code
+    local r = by_file[f]
+    table.insert(
+      out,
+      string.format(
+        "| `%s` | %s | %s |",
+        f,
+        r and pct(r.hits, r.hits + r.missed) or "–",
+        changes(hit, code)
+      )
+    )
+  end
+  local body = {
+    "<!-- nvim-fugitive-coverage -->",
+    "## Coverage",
+    "",
+    "| | Total coverage | Coverage of changes |",
+    "|---|---:|---:|",
+    string.format(
+      "| **All files** | **%s** | **%s** |",
+      pct(total.hits, total.hits + total.missed),
+      changes(all_hit, all_code)
+    ),
+  }
+  vim.list_extend(body, out)
+  table.insert(body, "")
+  table.insert(body, (verdict:gsub("^coverage: ", "")))
+  if #order == 0 then
+    table.insert(body, "")
+    table.insert(body, "No changes to `lua/`, `plugin/` or `ftplugin/`.")
+  end
+  if vim.env.GITHUB_RUN_ID then
+    table.insert(body, "")
+    table.insert(
+      body,
+      string.format(
+        "Every file and the line-by-line report: [CI run](%s/%s/actions/runs/%s).",
+        vim.env.GITHUB_SERVER_URL,
+        vim.env.GITHUB_REPOSITORY,
+        vim.env.GITHUB_RUN_ID
+      )
+    )
+  end
+  local commentfile = vim.fs.dirname(config.reportfile) .. "/comment.md"
+  vim.fn.writefile(body, commentfile)
+  io.write("PR comment: " .. commentfile .. "\n")
+end
+
 os.exit((floor and total.pct >= floor) and 0 or 1)
