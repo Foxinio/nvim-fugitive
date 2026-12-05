@@ -271,6 +271,9 @@ require("nvim-fugitive").setup({
   summary = {
     -- the summary window: "split", "vsplit", "tab" or "current"
     window = "split",
+    -- its share of the tab: a fraction, or lines (columns with "vsplit");
+    -- false gives half, like vim-fugitive
+    size = 0.2,
     -- how many commits the Unpushed/Unpulled sections show
     log_limit = 256,
     -- files as a directory tree; = < > fold a directory (:h fugitive-summary-tree)

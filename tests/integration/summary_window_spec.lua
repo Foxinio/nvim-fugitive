@@ -45,4 +45,55 @@ describe("summary window", function()
     assert.equals("topleft vertical", summary.edge("vertical"))
     assert.equals("tab", summary.edge("tab"))
   end)
+
+  describe("size", function()
+    local lines, columns
+    before_each(function()
+      lines, columns = vim.o.lines, vim.o.columns
+      vim.o.lines, vim.o.columns = 81, 200
+    end)
+    after_each(function()
+      vim.o.lines, vim.o.columns = lines, columns
+    end)
+    local function usable_height()
+      return vim.o.lines - vim.o.cmdheight
+    end
+
+    it("is 20% of the height by default, and stays when windows open", function()
+      local win = open()
+      assert.equals(math.floor(usable_height() * 0.2 + 0.5), vim.api.nvim_win_get_height(win))
+      assert.is_true(vim.wo[win].winfixheight)
+      local h = vim.api.nvim_win_get_height(win)
+      vim.cmd("wincmd j | split | wincmd =")
+      assert.equals(h, vim.api.nvim_win_get_height(win))
+    end)
+
+    it("is 20% of the width with window = vsplit", function()
+      require("nvim-fugitive.config").set({ summary = { window = "vsplit" } })
+      local win = open()
+      assert.equals(40, vim.api.nvim_win_get_width(win))
+      assert.is_true(vim.wo[win].winfixwidth)
+    end)
+
+    it("takes lines, and false gives half", function()
+      require("nvim-fugitive.config").set({ summary = { size = 15 } })
+      assert.equals(15, vim.api.nvim_win_get_height(open()))
+      vim.cmd("only")
+      require("nvim-fugitive.config").set({ summary = { size = false } })
+      local win = open()
+      assert.is_false(vim.wo[win].winfixheight)
+      assert.is_true(math.abs(vim.api.nvim_win_get_height(win) - usable_height() / 2) <= 2)
+    end)
+
+    it("is never smaller than 10 lines", function()
+      require("nvim-fugitive.config").set({ summary = { size = 0.05 } })
+      assert.equals(10, vim.api.nvim_win_get_height(open()))
+    end)
+
+    it("rejects nonsense", function()
+      assert.has_error(function()
+        require("nvim-fugitive.config").set({ summary = { size = "big" } })
+      end)
+    end)
+  end)
 end)

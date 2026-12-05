@@ -670,6 +670,9 @@ function M.open(repo, opts)
   end
   local before = existing > 0 and M._state[existing] and M._state[existing].tick or -1
   vim.cmd(cmd .. " " .. vim.fn.fnameescape(name))
+  if cmd:match(" split$") and not cmd:match("tab") then
+    M.size_window(vim.api.nvim_get_current_win(), cmd:match("vertical") ~= nil)
+  end
   local buf = vim.api.nvim_get_current_buf()
   if not M._state[buf] then
     -- BufReadCmd did not fire (buffer already loaded): load explicitly
@@ -689,6 +692,31 @@ function M.open(repo, opts)
     end
   end
   return buf
+end
+
+---Size a summary split to `summary.size` (a fraction of the tab, or lines /
+---columns; false: leave it), and keep it there when other windows open or
+---`<C-w>=` runs ('winfixheight' / 'winfixwidth').
+---@param win integer
+---@param vertical boolean
+function M.size_window(win, vertical)
+  local size = require("nvim-fugitive.config").get().summary.size
+  if not size then
+    return
+  end
+  local total = vertical and vim.o.columns
+    or vim.o.lines
+      - vim.o.cmdheight
+      - (vim.fn.tabpagenr("$") > 1 and vim.o.showtabline > 0 and 1 or 0)
+  local n = size < 1 and math.floor(total * size + 0.5) or math.floor(size)
+  n = math.max(n, vertical and 20 or 10)
+  if vertical then
+    vim.api.nvim_win_set_width(win, n)
+    vim.wo[win].winfixwidth = true
+  else
+    vim.api.nvim_win_set_height(win, n)
+    vim.wo[win].winfixheight = true
+  end
 end
 
 ---Help float for a buffer type: map table grouped by action.
