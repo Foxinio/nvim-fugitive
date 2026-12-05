@@ -63,8 +63,22 @@ function M.target(buf, lnum)
     local e = i.entry --[[@as fugitive.StatusEntry]]
     local file = i.file --[[@as fugitive.FileDiff]]
     local hunk = file.hunks[i.hunk_index]
-    if hunk.submodule or hunk.combined then
+    if hunk.submodule then
       return { target = repo:abs(e.path) }
+    end
+    if hunk.combined then
+      -- the work tree file; a removed line goes to the next line kept
+      local at = hunk.new_start
+      if i.kind == "diffline" then
+        local nums = diff_mod.line_numbers(hunk)
+        for k = i.line_index, #nums do
+          if nums[k].new then
+            at = nums[k].new
+            break
+          end
+        end
+      end
+      return { target = repo:abs(e.path), lnum = math.max(at, 1) }
     end
     local nums = i.kind == "diffline" and diff_mod.line_numbers(hunk)[i.line_index]
       or { new = hunk.new_start, old = hunk.old_start }
@@ -228,7 +242,38 @@ end
 -- ---------------------------------------------------------------------------
 -- Diffs
 
+---After a diff opened from the summary: the line under the summary's cursor
+---(M.target) in the window that shows its file, so diff mode lines the
+---other windows up with it. Like upstream's +offset.
+---@param t {target?: string, lnum?: integer}
+local function goto_target_line(t)
+  local want = t.lnum
+  if not t.target or not want then
+    return
+  end
+  local name = vim.fn.fnamemodify(t.target, ":p")
+  for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+    local b = vim.api.nvim_win_get_buf(w)
+    local bname = vim.api.nvim_buf_get_name(b)
+    if bname == t.target or vim.fn.fnamemodify(bname, ":p") == name then
+      local lnum = math.min(math.max(want, 1), vim.api.nvim_buf_line_count(b))
+      pcall(vim.api.nvim_win_set_cursor, w, { lnum, 0 })
+      vim.api.nvim_win_call(w, function()
+        vim.cmd("normal! zv")
+      end)
+    end
+  end
+end
+
 function M.diff(buf, layout)
+  local t = M.target(buf, vim.fn.line("."))
+  local result = M.diff_open(buf, layout)
+  goto_target_line(t)
+  return result
+end
+
+---Open the diff of the file under the cursor (M.diff, without the line).
+function M.diff_open(buf, layout)
   local st = state(buf)
   local i = st.info[vim.fn.line(".")]
   if i and i.kind == "dir" then
