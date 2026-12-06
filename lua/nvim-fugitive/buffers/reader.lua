@@ -86,6 +86,96 @@ function M.tree_lines(repo, treeish, header)
   return lines
 end
 
+---An object named by a commit (or tree, tag, blob id) alone.
+local function by_id(repo, obj)
+  local kind = repo:chomp({ "cat-file", "-t", obj.commit })
+  if kind == "commit" then
+    local lines, err = M.commit_lines(repo, obj.commit)
+    return { lines = lines, err = err, ftype = "commit", filetype = "git" }
+  elseif kind == "tree" then
+    local lines, err = M.tree_lines(repo, obj.commit, obj.commit)
+    return { lines = lines, err = err, ftype = "tree", filetype = "git" }
+  elseif kind == "tag" then
+    local res = repo:sync({ "cat-file", "tag", obj.commit })
+    return { lines = split(res.stdout), ftype = "tag", filetype = "git" }
+  elseif kind == "blob" then
+    local res = repo:sync({ "cat-file", "blob", obj.commit })
+    return { lines = split(res.stdout), ftype = "blob" }
+  end
+  return { err = "not a valid object: " .. obj.commit }
+end
+
+---A path at a commit or stage: a tree, a blob or a submodule's commit.
+local function by_path(repo, obj)
+  local name = object.git_name(obj)
+  local kind = repo:chomp({ "cat-file", "-t", name })
+  if kind == "tree" then
+    local lines, err = M.tree_lines(repo, name, name)
+    return { lines = lines, err = err, ftype = "tree", filetype = "git" }
+  elseif kind == "blob" then
+    local res = repo:sync({ "cat-file", "blob", name })
+    if res.code ~= 0 then
+      return { err = require("nvim-fugitive.git.exec").error_text(res) }
+    end
+    local noeol = res.stdout ~= "" and res.stdout:sub(-1) ~= "\n"
+    return { lines = split(res.stdout), ftype = "blob", noeol = noeol }
+  elseif kind == "commit" then
+    -- a submodule entry
+    local line = "commit " .. repo:chomp({ "rev-parse", name })
+    return { lines = { line }, ftype = "commit", filetype = "git" }
+  end
+  return { err = "path not found: " .. object.describe(obj) }
+end
+
+---What a fugitive URL holds: its lines, type and filetype, or an error.
+---@return {lines?: string[], err?: string, ftype?: string, filetype?: string, noeol?: boolean}
+local function load_content(repo, obj)
+  if obj.commit:match("^[0-3]$") and (obj.path == nil or obj.path == "") then
+    local ls = repo:sync({ "ls-files", "--stage" })
+    return { lines = split(ls.stdout), ftype = "index", filetype = "git" }
+  end
+  return obj.path == nil and by_id(repo, obj) or by_path(repo, obj)
+end
+
+---Set up a buffer with its content: options (the index is writable), the
+---filetype, the maps, then upstream's User events for extensions.
+local function finish_buffer(buf, repo, obj, c)
+  set_lines(buf, c.lines or {})
+  vim.b[buf].fugitive_type = c.ftype
+  if c.noeol then
+    vim.bo[buf].eol = false
+    vim.bo[buf].fixeol = false
+  end
+  local filetype = c.filetype
+  if c.ftype == "blob" then
+    if obj.commit == "0" then
+      -- the index is writable: :w stages the buffer (BufWriteCmd)
+      vim.bo[buf].buftype = "acwrite"
+      vim.bo[buf].readonly = false
+      vim.bo[buf].modifiable = true
+    end
+    filetype = obj.path and vim.filetype.match({ filename = obj.path, buf = buf }) or nil
+  end
+  M.setup_object(buf, repo)
+  if filetype then
+    -- a broken ftplugin (e.g. a missing treesitter parser) must not break
+    -- reading the object
+    local ok, ft_err = pcall(function()
+      vim.bo[buf].filetype = filetype
+    end)
+    if not ok then
+      notify.warn("filetype " .. filetype .. ": " .. tostring(ft_err))
+    end
+  end
+  local api = require("nvim-fugitive.api")
+  api.event("FugitiveObject", buf)
+  local per_type =
+    { commit = "FugitiveCommit", tree = "FugitiveTree", blob = "FugitiveBlob", tag = "FugitiveTag" }
+  if per_type[c.ftype] then
+    api.event(per_type[c.ftype], buf)
+  end
+end
+
 ---BufReadCmd handler for fugitive://*
 ---@param buf integer
 function M.read(buf)
@@ -100,96 +190,17 @@ function M.read(buf)
   if obj.commit == "" then
     return require("nvim-fugitive.buffers.summary").load(buf, repo)
   end
-
   vim.bo[buf].swapfile = false
   vim.bo[buf].buftype = "nowrite"
   vim.bo[buf].bufhidden = vim.bo[buf].bufhidden ~= "" and vim.bo[buf].bufhidden or "hide"
-
-  local lines, err, ftype, filetype, noeol
-  local stage = obj.commit:match("^[0-3]$")
-  if stage and (obj.path == nil or obj.path == "") then
-    local ls = repo:sync({ "ls-files", "--stage" })
-    lines = split(ls.stdout)
-    ftype, filetype = "index", "git"
-  elseif obj.path == nil then
-    local kind = repo:chomp({ "cat-file", "-t", obj.commit })
-    if kind == "commit" then
-      lines, err = M.commit_lines(repo, obj.commit)
-      ftype, filetype = "commit", "git"
-    elseif kind == "tree" then
-      lines, err = M.tree_lines(repo, obj.commit, obj.commit)
-      ftype, filetype = "tree", "git"
-    elseif kind == "tag" then
-      local res = repo:sync({ "cat-file", "tag", obj.commit })
-      lines, ftype, filetype = split(res.stdout), "tag", "git"
-    elseif kind == "blob" then
-      local res = repo:sync({ "cat-file", "blob", obj.commit })
-      lines, ftype = split(res.stdout), "blob"
-    else
-      err = "not a valid object: " .. obj.commit
-    end
-  else
-    local name_ = object.git_name(obj)
-    local kind = repo:chomp({ "cat-file", "-t", name_ })
-    if kind == "tree" then
-      lines, err = M.tree_lines(repo, name_, name_)
-      ftype, filetype = "tree", "git"
-    elseif kind == "blob" then
-      local res = repo:sync({ "cat-file", "blob", name_ })
-      if res.code ~= 0 then
-        err = require("nvim-fugitive.git.exec").error_text(res)
-      else
-        lines, ftype = split(res.stdout), "blob"
-        noeol = res.stdout ~= "" and res.stdout:sub(-1) ~= "\n"
-      end
-    elseif kind == "commit" then
-      -- a submodule entry
-      lines, ftype, filetype = { "commit " .. repo:chomp({ "rev-parse", name_ }) }, "commit", "git"
-    else
-      err = "path not found: " .. object.describe(obj)
-    end
-  end
-
-  if err then
+  local c = load_content(repo, obj)
+  if c.err then
     set_lines(buf, {})
     vim.b[buf].fugitive_type = "missing"
-    notify.error(err)
+    notify.error(c.err)
     return
   end
-  set_lines(buf, lines or {})
-  vim.b[buf].fugitive_type = ftype
-  if noeol then
-    vim.bo[buf].eol = false
-    vim.bo[buf].fixeol = false
-  end
-  if ftype == "blob" and obj.commit == "0" then
-    -- the index is writable: :w stages the buffer (BufWriteCmd)
-    vim.bo[buf].buftype = "acwrite"
-    vim.bo[buf].readonly = false
-    vim.bo[buf].modifiable = true
-  end
-  if ftype == "blob" then
-    filetype = obj.path and vim.filetype.match({ filename = obj.path, buf = buf }) or nil
-  end
-  M.setup_object(buf, repo)
-  if filetype then
-    -- a broken ftplugin (e.g. a missing treesitter parser) must not break
-    -- reading the object
-    local ok, ft_err = pcall(function()
-      vim.bo[buf].filetype = filetype
-    end)
-    if not ok then
-      notify.warn("filetype " .. filetype .. ": " .. tostring(ft_err))
-    end
-  end
-  -- upstream's User events for extensions
-  local api = require("nvim-fugitive.api")
-  api.event("FugitiveObject", buf)
-  local per_type =
-    { commit = "FugitiveCommit", tree = "FugitiveTree", blob = "FugitiveBlob", tag = "FugitiveTag" }
-  if per_type[ftype] then
-    api.event(per_type[ftype], buf)
-  end
+  finish_buffer(buf, repo, obj, c)
 end
 
 -- ---------------------------------------------------------------------------
@@ -262,289 +273,6 @@ function M.open_float(target, lnum)
     end,
   })
   return win
-end
-
----First parent of a commit (or nil for root commits).
-local function first_parent(repo, sha)
-  return repo:rev_parse(sha .. "^")
-end
-
----The commit a line of a pager/commit buffer belongs to.
-local function containing_commit(buf, lnum, repo)
-  local obj = object.parse(vim.api.nvim_buf_get_name(buf))
-  if obj and obj.commit:match("^%x+$") and #obj.commit >= 40 and obj.path == nil then
-    return obj.commit
-  end
-  for l = lnum, 1, -1 do
-    local line = vim.api.nvim_buf_get_lines(buf, l - 1, l, false)[1] or ""
-    local sha = line:match("^commit (%x+)")
-    if sha then
-      return repo:rev_parse(sha)
-    end
-  end
-end
-
----What the cursor line of a git-ish buffer points to.
----@param buf integer
----@param repo fugitive.Repo
----@return string? url, integer? lnum
-function M.target_under_cursor(buf, repo)
-  local lnum = vim.api.nvim_win_get_cursor(0)[1]
-  local line = vim.api.nvim_get_current_line()
-  local obj = object.parse(vim.api.nvim_buf_get_name(buf))
-  local ftype = vim.b[buf].fugitive_type
-
-  if ftype == "tree" and obj and lnum > 2 and line ~= "" then
-    local base = obj.path and (obj.path ~= "" and obj.path .. "/" or "") or ""
-    local entry = line:gsub("/$", "")
-    if obj.commit:match("^[0-3]$") then
-      return object.format(repo.git_dir, obj.commit, base .. entry)
-    end
-    if obj.path == nil then
-      -- a bare tree id
-      local sha = repo:rev_parse(obj.commit .. ":" .. entry)
-      return sha and object.format(repo.git_dir, sha) or nil
-    end
-    return object.format(repo.git_dir, obj.commit, base .. entry)
-  end
-
-  local sha = line:match("^tree (%x+)$")
-    or line:match("^parent (%x+)$")
-    or line:match("^object (%x+)$")
-  if sha then
-    return object.format(repo.git_dir, sha)
-  end
-  sha = line:match("^commit (%x+)")
-    or line:match("^(%x%x%x%x%x%x%x+) ")
-    or line:match("^[|*\\/ ]+(%x%x%x%x%x%x%x+) ")
-  if sha then
-    local full = repo:rev_parse(sha .. "^{commit}")
-    if full then
-      return object.format(repo.git_dir, full)
-    end
-  end
-
-  -- inside a diff: find the file header and hunk
-  local commit = containing_commit(buf, lnum, repo)
-  if not commit then
-    return nil
-  end
-  local path, old_path
-  local hunk_line, hunk_old, hunk_new
-  for l = lnum, 1, -1 do
-    local text = vim.api.nvim_buf_get_lines(buf, l - 1, l, false)[1] or ""
-    if not hunk_line and text:match("^@@") then
-      hunk_line = l
-      hunk_old, hunk_new = text:match("^@@ %-(%d+),?%d* %+(%d+)")
-    end
-    local p = text:match("^%+%+%+ b/(.*)$")
-    if p and not path then
-      path = p
-    end
-    local o = text:match("^%-%-%- a/(.*)$")
-    if o and not old_path then
-      old_path = o
-    end
-    if text:match("^diff ") then
-      if not path and not old_path then
-        local rest = text:match("^diff %-%-git (.*)$")
-        if rest and #rest % 2 == 1 then
-          path = rest:sub((#rest + 1) / 2 + 3)
-        end
-      end
-      break
-    end
-  end
-  if not path and not old_path then
-    return object.format(repo.git_dir, commit)
-  end
-  local c = line:sub(1, 1)
-  local on_old = line:match("^%-%-%- ") or (c == "-" and hunk_line)
-  if on_old then
-    local parent = first_parent(repo, commit)
-    if not parent or not old_path then
-      return nil
-    end
-    local target_l
-    if hunk_line and lnum > hunk_line then
-      target_l = tonumber(hunk_old)
-      for l = hunk_line + 1, lnum - 1 do
-        local t = (vim.api.nvim_buf_get_lines(buf, l - 1, l, false)[1] or ""):sub(1, 1)
-        if t ~= "+" then
-          target_l = target_l + 1
-        end
-      end
-    end
-    return object.format(repo.git_dir, parent, old_path), target_l
-  end
-  local target_l
-  if hunk_line and lnum >= hunk_line then
-    target_l = tonumber(hunk_new)
-    for l = hunk_line + 1, lnum - 1 do
-      local t = (vim.api.nvim_buf_get_lines(buf, l - 1, l, false)[1] or ""):sub(1, 1)
-      if t ~= "-" then
-        target_l = target_l + 1
-      end
-    end
-  end
-  if not path then
-    return nil
-  end
-  return object.format(repo.git_dir, commit, path), target_l
-end
-
-local function jump(pattern, dir, count)
-  count = count or vim.v.count1
-  local flags = dir > 0 and "W" or "bW"
-  for _ = 1, count do
-    if vim.fn.search(pattern, flags) == 0 then
-      break
-    end
-  end
-end
-
-local item_pattern = [[\v^(diff |commit \x|\x{7,} |\@\@)]]
-
----Actions of object/pager buffers.
----@param buf integer
----@param repo fugitive.Repo
-function M.actions(buf, repo)
-  local cfile = require("nvim-fugitive.maps").cfile_actions(buf)
-  local function open(how)
-    return function()
-      local target, lnum = M.target_under_cursor(buf, repo)
-      if not target then
-        notify.warn("nothing to open under the cursor")
-        return
-      end
-      M.open(target, how, lnum)
-    end
-  end
-  return {
-    cfile_edit = cfile.cfile_edit,
-    cfile_split = cfile.cfile_split,
-    cfile_tab = cfile.cfile_tab,
-    open = open("edit"),
-    open_split = open("split"),
-    open_vsplit = open("vsplit"),
-    open_tab = open("tab"),
-    prev_item = function()
-      jump(item_pattern, -1)
-    end,
-    next_item = function()
-      jump(item_pattern, 1)
-    end,
-    prev_hunk = function()
-      if vim.wo.diff then
-        return vim.cmd("normal! " .. vim.v.count1 .. "[c")
-      end
-      jump([[^@@]], -1)
-    end,
-    next_hunk = function()
-      if vim.wo.diff then
-        return vim.cmd("normal! " .. vim.v.count1 .. "]c")
-      end
-      jump([[^@@]], 1)
-    end,
-    diff_close = function()
-      require("nvim-fugitive.buffers.diffsplit").close()
-    end,
-    close = function()
-      local win = vim.api.nvim_get_current_win()
-      if
-        vim.api.nvim_win_get_config(win).relative ~= "" or #vim.api.nvim_tabpage_list_wins(0) > 1
-      then
-        pcall(vim.api.nvim_win_close, win, false)
-      else
-        pcall(vim.cmd.bdelete)
-      end
-    end,
-    help = function()
-      require("nvim-fugitive.buffers.summary").show_help("object")
-    end,
-    ancestor = function()
-      M.navigate(buf, "ancestor", vim.v.count1)
-    end,
-    parent = function()
-      if vim.v.count == 0 then
-        notify.warn("Use ~ (or provide a count)")
-        return
-      end
-      M.navigate(buf, "parent", vim.v.count1)
-    end,
-    containing_commit = function()
-      M.navigate(buf, "commit")
-    end,
-    navigate_up = function()
-      M.navigate(buf, "up", vim.v.count1)
-    end,
-    cmdline = function()
-      local obj = object.parse(vim.api.nvim_buf_get_name(buf))
-      local word = obj and (obj.path and object.git_name(obj) or obj.commit) or ""
-      vim.api.nvim_feedkeys(
-        vim.api.nvim_replace_termcodes(
-          ": " .. vim.fn.fnameescape(word) .. "<Home>",
-          true,
-          false,
-          true
-        ),
-        "n",
-        false
-      )
-    end,
-  }
-end
-
----Object-buffer navigation (upstream `~`, `P`, `C`, `-`).
----@param buf integer
----@param how "ancestor"|"parent"|"commit"|"up"
----@param count? integer
-function M.navigate(buf, how, count)
-  local obj = object.parse(vim.api.nvim_buf_get_name(buf))
-  if not obj or not obj.commit:match("^%x+$") or #obj.commit < 40 then
-    notify.warn("not a commit, tree or blob at a commit")
-    return
-  end
-  local repo = repo_mod.new(obj.git_dir)
-  local suffix = obj.path and (":" .. obj.path) or ""
-  local spec
-  if how == "ancestor" then
-    spec = obj.commit .. "~" .. (count or 1) .. suffix
-  elseif how == "parent" then
-    spec = obj.commit .. "^" .. (count or 1) .. suffix
-  elseif how == "commit" then
-    spec = obj.commit
-  else
-    -- blob -> its tree -> parent tree -> root tree -> commit
-    local path = obj.path
-    for _ = 1, count or 1 do
-      if path == nil then
-        break
-      elseif path == "" then
-        path = nil
-      else
-        local parent = path:gsub("/$", ""):match("^(.*)/[^/]*$")
-        path = parent and (parent .. "/") or ""
-      end
-    end
-    if path == nil then
-      spec = obj.commit
-    else
-      local url = object.format(repo.git_dir, obj.commit, path)
-      local child = obj.path and obj.path:gsub("/$", ""):match("([^/]+)$")
-      M.open(url, "edit")
-      if child then
-        vim.fn.search("^" .. vim.fn.escape(child, "\\.*$^~[]") .. "/\\=$", "wc")
-      end
-      return
-    end
-  end
-  local url, err = object.resolve(repo, spec)
-  if not url then
-    notify.error(err or ("no such object: " .. spec))
-    return
-  end
-  M.open(url, "edit")
 end
 
 ---Folding of diffs in commit/pager buffers (F26): one fold per file.
@@ -662,7 +390,7 @@ function M.setup_object(buf, repo)
   end
   vim.b[buf].fugitive_object_setup = true
   local ftype = vim.b[buf].fugitive_type
-  local actions = M.actions(buf, repo)
+  local actions = require("nvim-fugitive.buffers.reader.navigate").actions(buf, repo)
   if ftype == "blob" and vim.bo[buf].modifiable then
     -- the editable index keeps every editing key
     actions = { diff_close = actions.diff_close, close = actions.close, help = actions.help }
@@ -701,7 +429,7 @@ end
 ---@param buf integer
 ---@param repo fugitive.Repo
 function M.setup_pager(buf, repo)
-  local actions = M.actions(buf, repo)
+  local actions = require("nvim-fugitive.buffers.reader.navigate").actions(buf, repo)
   actions.close = nil -- the pager table owns q/<Esc>
   local cfg = require("nvim-fugitive.config").get().maps
   -- object maps, but never shadow the pager's own keys
