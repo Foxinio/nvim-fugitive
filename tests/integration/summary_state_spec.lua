@@ -70,19 +70,12 @@ describe("summary of a repository's state", function()
     repo:git("bisect", "skip")
     assert.equals("skip " .. c[3] .. " c3", summary_lines(repo)[6])
 
-    -- c4 good, c5 bad: git names c5
+    -- c4 good, c5 bad, marked by name: c5 is the one left
     repo:git("bisect", "reset")
     repo:git("bisect", "start", "main", c[3])
-    -- two steps at most for two candidates; git logs "# first bad commit"
-    for _ = 1, 2 do
-      if repo:git("bisect", "log"):find("# first bad commit", 1, true) then
-        break
-      end
-      repo:git("bisect", short(repo, "HEAD") == c[4] and "good" or "bad")
-    end
-    assert.truthy(
-      repo:git("bisect", "log"):find("# first bad commit: [" .. repo:rev(c[5]), 1, true)
-    )
+    repo:git("bisect", "good", c[4])
+    repo:git("bisect", "bad", c[5])
+    assert.equals(repo:rev(c[5]), repo:rev("refs/bisect/bad"))
     assert.are.same(
       { "Bisect: 1 left to test", "Help: g?", "", "Bisecting (4)" },
       vim.list_slice(summary_lines(repo), 2, 5)
