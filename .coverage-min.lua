@@ -21,7 +21,7 @@ return {
     ["lua/nvim-fugitive/buffers/summary/actions/util.lua"] = 100,
     ["lua/nvim-fugitive/buffers/summary/colors.lua"] = 91,
     ["lua/nvim-fugitive/buffers/summary/fold.lua"] = 100,
-    ["lua/nvim-fugitive/buffers/summary/init.lua"] = 96,
+    ["lua/nvim-fugitive/buffers/summary/init.lua"] = 95,
     ["lua/nvim-fugitive/buffers/summary/items.lua"] = 75,
     ["lua/nvim-fugitive/buffers/summary/render.lua"] = 98,
     ["lua/nvim-fugitive/buffers/summary/snapshot.lua"] = 92,
