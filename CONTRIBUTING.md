@@ -173,7 +173,8 @@ It fails when coverage drops below a floor in `.coverage-min.lua`:
 - `total`: the whole plugin;
 - `files`: each file, in whole percent, with half a point of slack because
   the same code covers a few tenths differently between runs (a new file has
-  no floor until the next raise);
+  no floor until the next raise); CI raises a file's floor to a point under
+  what the run reached, since a timing-dependent file can move by more;
 - `changes`: the code lines a PR adds or changes (95%), in all and in each
   changed file, checked when `COVERAGE_BASE` is set, as it is on PRs.
 
