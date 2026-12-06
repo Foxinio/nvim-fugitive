@@ -28,13 +28,13 @@ UPSTREAM ?= ../vim-fugitive
 parity: deps
 	UPSTREAM=$(abspath $(UPSTREAM)) FIXTURES=$(abspath tests/fixtures) $(call BUSTED,tests/parity)
 
-# Line coverage of the plugin by unit, integration and (when UPSTREAM is a
-# checkout) parity tests, with luacov; fails below the floor in .coverage-min.
+# Line coverage of the plugin by the behavioural tests, with luacov:
+# integration and (when UPSTREAM is a checkout) parity, not unit tests.
+# Fails below the floor in .coverage-min.
 # Report: .tests/coverage/luacov.report.out
 # COVERAGE_BASE=origin/main also writes the PR comment (coverage of changes).
 coverage: deps $(LUACOV)
 	rm -rf .tests/coverage && mkdir -p .tests/coverage
-	FUGITIVE_COVERAGE=1 $(call BUSTED,tests/unit)
 	FUGITIVE_COVERAGE=1 $(call BUSTED,tests/integration)
 	@if [ -d "$(UPSTREAM)" ]; then \
 		FUGITIVE_COVERAGE=1 UPSTREAM=$(abspath $(UPSTREAM)) FIXTURES=$(abspath tests/fixtures) $(call BUSTED,tests/parity); \
