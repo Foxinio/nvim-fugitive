@@ -40,6 +40,12 @@ function M.setup()
   repo:git("config", "branch.main.remote", "origin")
   repo:git("config", "branch.main.merge", "refs/heads/main")
   repo:git("tag", "v1.0", "HEAD~1")
+  repo:git("remote", "add", "fork", "git@gitlab.com:someone/fork.git")
+  -- topic follows main locally, which follows origin; lonely tracks nothing
+  repo:git("branch", "topic")
+  repo:git("config", "branch.topic.remote", ".")
+  repo:git("config", "branch.topic.merge", "refs/heads/main")
+  repo:git("branch", "lonely", "HEAD~1")
   return repo
 end
 
@@ -58,7 +64,34 @@ M.cases = {
   { "root", ":summary", "", "" },
   { "remote", M.file, "", "@origin" },
   { "remote-ref", "", "", "origin/main" },
+  { "remote-option", M.file, "", "++remote=fork" },
+  { "bare-remote", "", "", "fork" },
+  { "remote-as-url", M.file, "", "@https://gitlab.com/x/y.git" },
+  { "remote-dot", M.file, "", "@." },
+  { "git-ref-path", "", "", ".git/refs/heads/main" },
+  { "git-head-path", "", "", ".git/HEAD" },
+  { "stage", "", "", ":dir/other.txt" },
+  { "percent", M.file, "", "%" },
+  { "plain-url", "", "", "https://example.com/x" },
+  { "ref-tracking-local", "", "", "topic" },
+  { "ref-untracked", "", "", "lonely" },
+  { "index-buffer", ":index:dir/other.txt", "", "" },
+  { "index-buffer-line", ":index:dir/other.txt", "1", "" },
+  { "git-dir-buffer", ".git/config", "", "" },
 }
+
+---The command that opens a case's buffer: :Git for ":summary", a fugitive://
+---index URL for ":index:<path>", else the file (or a new buffer).
+local function open_cmd(root, file)
+  if file == ":summary" then
+    return "Git"
+  end
+  local index = file:match("^:index:(.*)$")
+  if index then
+    return "edit " .. vim.fn.fnameescape("fugitive://" .. root .. "/.git//0/" .. index)
+  end
+  return file ~= "" and ("edit " .. vim.fn.fnameescape(root .. "/" .. file)) or "enew"
+end
 
 ---Vimscript lines that run every case in upstream and collect dicts.
 function M.upstream_script(root)
@@ -67,13 +100,7 @@ function M.upstream_script(root)
   for _, c in ipairs(M.cases) do
     local name, file, range, arg = c[1], c[2], c[3], c[4]
     table.insert(lines, "let g:captured = []")
-    if file == ":summary" then
-      table.insert(lines, "silent Git")
-    elseif file ~= "" then
-      table.insert(lines, "silent edit " .. vim.fn.fnameescape(root .. "/" .. file))
-    else
-      table.insert(lines, "silent enew")
-    end
+    table.insert(lines, "silent " .. open_cmd(root, file))
     table.insert(lines, "silent! exe '" .. range .. "GBrowse! " .. arg:gsub("'", "''") .. "'")
     table.insert(lines, "let g:result[" .. vim.fn.string(name) .. "] = get(g:captured, 0, v:null)")
   end
@@ -97,13 +124,7 @@ function M.ours(root)
     vim.g.fugitive_test_captured = {}
     H.reset_ui()
     vim.cmd("cd " .. vim.fn.fnameescape(root))
-    if file == ":summary" then
-      vim.cmd("Git")
-    elseif file ~= "" then
-      vim.cmd("edit " .. vim.fn.fnameescape(root .. "/" .. file))
-    else
-      vim.cmd("enew")
-    end
+    vim.cmd(open_cmd(root, file))
     -- ! copies instead of opening: the dict passed to handlers is identical
     pcall(vim.cmd, range .. "GBrowse! " .. arg)
     captured[name] = vim.g.fugitive_test_captured[1] or vim.NIL
