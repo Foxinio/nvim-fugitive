@@ -167,10 +167,21 @@ Coverage counts behavioural tests only: unit tests run in `make test` but
 not here. Raise coverage with integration tests that drive real buffers,
 commands and maps, not with unit tests.
 
-It fails when the total drops below the floor in `.coverage-min`. When a
-change raises coverage, raise the floor in the same PR (rounded down). Lower
-it only with a reason in the PR. CI runs it as the `coverage` job, with the
-table in the job summary and the report as an artifact.
+It fails when coverage drops below a floor in `.coverage-min.lua`:
+
+- `total`: the whole plugin;
+- `files`: each file, in whole percent, with half a point of slack because
+  the same code covers a few tenths differently between runs (a new file has
+  no floor until the next raise);
+- `changes`: the code lines a PR adds or changes (95%), checked when
+  `COVERAGE_BASE` is set, as it is on PRs.
+
+The floors only go up by themselves: on a PR from this repository, the CI
+`coverage` job raises any floor that coverage now exceeds and commits
+`.coverage-min.lua` to the PR's branch (locally:
+`make coverage COVERAGE_RAISE=1`). Lower a floor only by hand, for example
+when code moves to another file, with the reason in the PR. CI shows the
+table in the job summary and keeps the report as an artifact.
 
 On a PR, the job also comments a table: total coverage and coverage of the
 lines the PR changes, for all files and for each changed file. It edits the

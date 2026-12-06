@@ -1,7 +1,7 @@
 -- `make coverage`, after the tests ran with FUGITIVE_COVERAGE=1: write
 -- luacov's report (.tests/coverage/luacov.report.out: every line marked hit
 -- or missed), print a table of files sorted by coverage, and fail when the
--- total is below the floor in .coverage-min.
+-- total, a file or the changed lines are below their floor in .coverage-min.lua.
 --
 -- Run with `nvim -l scripts/coverage.lua` from the repository root; with
 -- GITHUB_STEP_SUMMARY set, the table also goes to the CI job summary.
@@ -119,26 +119,30 @@ table.insert(
   )
 )
 
-local floor = tonumber((vim.fn.readfile(root .. "/.coverage-min")[1] or ""):match("[%d.]+") or "")
-local verdict
-if not floor then
-  verdict = "coverage: .coverage-min holds no number"
-elseif total.pct < floor then
-  verdict =
-    string.format("coverage: %.2f%% is below the floor of %s%% (.coverage-min)", total.pct, floor)
-else
-  verdict = string.format("coverage: %.2f%% (floor %s%%)", total.pct, floor)
+-- Floors (.coverage-min.lua): the total, each file (whole percent), and the
+-- code lines a PR changes. COVERAGE_RAISE=1 raises them once all pass.
+local floors_file = root .. "/.coverage-min.lua"
+local ok_floors, floors = pcall(dofile, floors_file)
+if not ok_floors or type(floors) ~= "table" then
+  io.write("coverage: cannot read " .. floors_file .. ": " .. tostring(floors) .. "\n")
+  os.exit(1)
 end
-
-io.write(table.concat(lines, "\n") .. "\n\n" .. verdict .. "\n")
-io.write("line by line: " .. config.reportfile .. "\n")
-if vim.env.GITHUB_STEP_SUMMARY and vim.env.GITHUB_STEP_SUMMARY ~= "" then
-  local f = io.open(vim.env.GITHUB_STEP_SUMMARY, "a")
-  if f then
-    f:write("## Coverage\n\n" .. table.concat(lines, "\n") .. "\n\n" .. verdict .. "\n")
-    f:close()
+floors.files = floors.files or {}
+local failures, below = {}, {}
+if floors.total and total.pct < floors.total then
+  table.insert(failures, string.format("total %.2f%% < %s%%", total.pct, floors.total))
+end
+for _, r in ipairs(rows) do
+  local floor = floors.files[r.file]
+  -- coverage of the same code moves by a few tenths between runs (timing
+  -- dependent paths): a whole-percent floor allows half a point under it
+  if floor and r.pct < floor - 0.5 then
+    below[r.file] = floor
+    table.insert(failures, string.format("%s %.1f%% < %s%%", r.file, r.pct, floor))
   end
 end
+local change_hit, change_code -- with COVERAGE_BASE: the changed code lines
+local comment, verdict_at -- with COVERAGE_BASE: the PR comment, its verdict line
 
 -- Coverage of the changes: the lines each file has new since COVERAGE_BASE,
 -- read from `git diff -U0` hunk headers (@@ -a,b +c,d @@: d lines from c).
@@ -208,11 +212,12 @@ if base and base ~= "" then
       string.format(
         "| `%s` | %s | %s |",
         f,
-        r and pct(r.hits, r.hits + r.missed) or "–",
+        r and (pct(r.hits, r.hits + r.missed) .. (below[f] and " ✗" or "")) or "–",
         changes(hit, code)
       )
     )
   end
+  change_hit, change_code = all_hit, all_code
   local body = {
     "<!-- nvim-fugitive-coverage -->",
     "## Coverage",
@@ -227,7 +232,8 @@ if base and base ~= "" then
   }
   vim.list_extend(body, out)
   table.insert(body, "")
-  table.insert(body, (verdict:gsub("^coverage: ", "")))
+  table.insert(body, "") -- the verdict, once every floor is checked
+  verdict_at = #body
   if #order == 0 then
     table.insert(body, "")
     table.insert(body, "No changes to `lua/`, `plugin/` or `ftplugin/`.")
@@ -244,9 +250,71 @@ if base and base ~= "" then
       )
     )
   end
+  comment = body
+end
+
+if change_code and change_code > 0 and floors.changes then
+  local p = 100 * change_hit / change_code
+  if p < floors.changes then
+    table.insert(failures, string.format("changes %.1f%% < %s%%", p, floors.changes))
+  end
+end
+local pass = #failures == 0
+local verdict = pass
+    and string.format(
+      "coverage: %.2f%% (floors: total %s%%, each file, changed lines %s%%)",
+      total.pct,
+      floors.total or "–",
+      floors.changes or "–"
+    )
+  or "coverage: below the floor (.coverage-min.lua):\n- " .. table.concat(failures, "\n- ")
+
+io.write(table.concat(lines, "\n") .. "\n\n" .. verdict .. "\n")
+io.write("line by line: " .. config.reportfile .. "\n")
+if vim.env.GITHUB_STEP_SUMMARY and vim.env.GITHUB_STEP_SUMMARY ~= "" then
+  local f = io.open(vim.env.GITHUB_STEP_SUMMARY, "a")
+  if f then
+    f:write("## Coverage\n\n" .. table.concat(lines, "\n") .. "\n\n" .. verdict .. "\n")
+    f:close()
+  end
+end
+if comment then
+  comment[verdict_at] = (verdict:gsub("^coverage: ", ""))
   local commentfile = vim.fs.dirname(config.reportfile) .. "/comment.md"
-  vim.fn.writefile(body, commentfile)
+  vim.fn.writefile(vim.split(table.concat(comment, "\n"), "\n"), commentfile)
   io.write("PR comment: " .. commentfile .. "\n")
 end
 
-os.exit((floor and total.pct >= floor) and 0 or 1)
+-- Raise the floors to what is reached now (never lower them), add files that
+-- have none, drop files that are gone; CI commits the result to the PR.
+if pass and vim.env.COVERAGE_RAISE == "1" then
+  local function whole(p)
+    return math.floor(p + 1e-9)
+  end
+  local out = {
+    "-- Coverage floors, checked by `make coverage` (scripts/coverage.lua). CI",
+    "-- raises them when coverage rises; lower one only by hand, with the reason",
+    "-- in the PR.",
+    "return {",
+    string.format("  total = %d,", math.max(floors.total or 0, whole(total.pct))),
+    string.format("  changes = %d, -- %% of the code lines a PR changes", floors.changes or 95),
+    "  files = {",
+  }
+  local names = {}
+  for _, r in ipairs(rows) do
+    table.insert(names, r.file)
+  end
+  table.sort(names)
+  for _, name in ipairs(names) do
+    local floor = math.max(floors.files[name] or 0, whole(by_file[name].pct))
+    table.insert(out, string.format('    ["%s"] = %d,', name, floor))
+  end
+  vim.list_extend(out, { "  },", "}" })
+  local old = vim.fn.readfile(floors_file)
+  if table.concat(old, "\n") ~= table.concat(out, "\n") then
+    vim.fn.writefile(out, floors_file)
+    io.write("coverage: raised the floors in .coverage-min.lua\n")
+  end
+end
+
+os.exit(pass and 0 or 1)
