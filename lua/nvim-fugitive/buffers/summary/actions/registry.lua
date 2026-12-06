@@ -10,7 +10,6 @@
 
 local util = require("nvim-fugitive.buffers.summary.actions.util")
 local notify = require("nvim-fugitive.ui.notify")
-local object = require("nvim-fugitive.object")
 local state = util.state
 local has_head = util.has_head
 local git = util.git
@@ -49,6 +48,7 @@ end
 
 ---Actions that also work on a visual selection.
 local visual = setmetatable({}, { __mode = "k" })
+M.takes_selection = visual
 
 ---`fn(buf, visual)`, in normal and visual mode.
 local function nx(fn)
@@ -118,7 +118,7 @@ end
 ---Another action, as it is.
 local function call(name)
   return function(ctx)
-    M.get(name).run(ctx)
+    require("nvim-fugitive.buffers.summary.actions.dispatch").get(name).run(ctx)
   end
 end
 
@@ -126,7 +126,7 @@ end
 local function on_submodule(name)
   return function(ctx)
     if ctx.info.entry and ctx.info.entry.submodule then
-      return M.get(name).run(ctx)
+      return require("nvim-fugitive.buffers.summary.actions.dispatch").get(name).run(ctx)
     end
     ctx.warn()
   end
@@ -140,10 +140,7 @@ local function stash(args)
 end
 
 local function stash_view(ctx)
-  local url = object.resolve(state(ctx.buf).repo, ctx.info.ref)
-  if url then
-    require("nvim-fugitive.buffers.reader").open(url, "edit")
-  end
+  A.view_stash(ctx.buf, ctx.info.ref)
 end
 
 local function retodo(word)
@@ -366,16 +363,7 @@ M.list = {
   {
     name = "close",
     desc = "Close the summary",
-    run = function()
-      local listed = vim.fn.getbufinfo({ buflisted = 1 })
-      if #vim.api.nvim_list_wins() == 1 and #listed <= 1 then
-        vim.cmd("quit")
-      elseif #vim.api.nvim_tabpage_list_wins(0) > 1 then
-        vim.api.nvim_win_close(0, false)
-      else
-        vim.cmd("bdelete")
-      end
-    end,
+    run = n(A.close),
   },
   {
     name = "help",
@@ -396,20 +384,7 @@ M.list = {
   {
     name = "cmdline",
     desc = "Start a command line with the path, commit or stash under the cursor",
-    run = function(ctx)
-      local buf = ctx.buf
-      local st = state(buf)
-      local i = st.info[vim.fn.line(".")]
-      local word = ""
-      if i and i.entry then
-        word = vim.fn.fnameescape(i.entry.path)
-      elseif i and i.commit then
-        word = i.commit
-      elseif i and i.ref then
-        word = i.ref
-      end
-      cmdline(" " .. word, true)
-    end,
+    run = n(A.cmdline),
   },
   {
     name = "diff",
@@ -671,16 +646,7 @@ M.list = {
   {
     name = "stash_view",
     desc = "Open stash@{count} as a commit",
-    run = function(ctx)
-      local buf = ctx.buf
-      local st = state(buf)
-      local url = object.resolve(st.repo, count_ref())
-      if not url then
-        notify.error("no stash " .. count_ref())
-        return
-      end
-      require("nvim-fugitive.buffers.reader").open(url, "edit")
-    end,
+    run = n(A.view_counted_stash),
   },
   {
     name = "stash_prompt",
@@ -948,76 +914,6 @@ M.list = {
   },
 }
 
-local by_name = {}
-for _, e in ipairs(M.list) do
-  by_name[e.name] = e
-end
-
----@param name string
----@return fugitive.RegistryEntry?
-function M.get(name)
-  return by_name[name]
-end
-
----The order sections are listed in, and how a warning names each.
-M.order = {
-  "Unmerged",
-  "Untracked",
-  "Unstaged",
-  "Staged",
-  "Uninitialized",
-  "Rebasing",
-  "Unpushed",
-  "Unpulled",
-  "Stash",
-}
-M.what = {
-  Untracked = "Untracked files",
-  Unstaged = "Unstaged files",
-  Staged = "Staged files",
-  Unmerged = "Unmerged files",
-  Uninitialized = "submodules",
-  Rebasing = "Rebasing commits",
-  Unpushed = "Unpushed commits",
-  Unpulled = "Unpulled commits",
-  Stash = "stashes",
-}
-
----The key bound to `name` (the shortest), or the name itself.
-function M.key_of(name)
-  local key
-  for lhs, action in pairs(require("nvim-fugitive.config").get().maps.summary or {}) do
-    if action == name and (not key or #lhs < #key) then
-      key = lhs
-    end
-  end
-  return key or name
-end
-
----What a per-section action does: the entry for the cursor line's section,
----or else a warning naming where it works.
-local function dispatch(entry)
-  local function warn()
-    local where = {}
-    for _, s in ipairs(M.order) do
-      if entry.on[s] then
-        table.insert(where, M.what[s] or s)
-      end
-    end
-    notify.warn(string.format("%s: works on %s", M.key_of(entry.name), table.concat(where, ", ")))
-  end
-  return function(ctx)
-    local st = state(ctx.buf)
-    local info =
-      require("nvim-fugitive.buffers.summary.items").at(st, vim.api.nvim_win_get_cursor(0)[1])
-    local e = info and entry.on[info.section]
-    if not e then
-      return warn()
-    end
-    e.run(vim.tbl_extend("force", ctx, { info = info, warn = warn }))
-  end
-end
-
 ---What the gf-style actions do (they come from maps.cfile_actions, shared
 ---with the object buffers).
 M.cfile_desc = {
@@ -1025,28 +921,5 @@ M.cfile_desc = {
   cfile_split = "The same, in a split",
   cfile_tab = "The same, in a tab",
 }
-
----The summary's actions for maps.apply: name -> function, or { n, x } for
----the ones that also take a selection.
----@param buf integer
----@return table<string, fugitive.Action>
-function M.actions_for(buf)
-  local out = {}
-  for _, e in ipairs(M.list) do
-    local fn = e.on and dispatch(e) or e.run
-    if fn then
-      local function call_in(v)
-        return function()
-          fn({ buf = buf, visual = v })
-        end
-      end
-      out[e.name] = visual[fn] and { n = call_in(false), x = call_in(true) } or call_in(false)
-    end
-  end
-  for name, fn in pairs(require("nvim-fugitive.maps").cfile_actions(buf)) do
-    out[name] = fn
-  end
-  return out
-end
 
 return M

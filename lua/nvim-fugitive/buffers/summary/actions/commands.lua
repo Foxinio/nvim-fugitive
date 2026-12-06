@@ -156,4 +156,49 @@ function M.restore_discard(buf)
   require("nvim-fugitive.discard").restore_latest(st.repo)
 end
 
+---gq: close the summary's window, or leave the summary when it is the
+---tab's only window (quit when nothing else is open).
+function M.close()
+  local listed = vim.fn.getbufinfo({ buflisted = 1 })
+  if #vim.api.nvim_list_wins() == 1 and #listed <= 1 then
+    vim.cmd("quit")
+  elseif #vim.api.nvim_tabpage_list_wins(0) > 1 then
+    vim.api.nvim_win_close(0, false)
+  else
+    vim.cmd("bdelete")
+  end
+end
+
+---.: a command line with the path, commit or stash under the cursor.
+function M.cmdline(buf)
+  local i = state(buf).info[vim.fn.line(".")]
+  local word = ""
+  if i and i.entry then
+    word = vim.fn.fnameescape(i.entry.path)
+  elseif i and i.commit then
+    word = i.commit
+  elseif i and i.ref then
+    word = i.ref
+  end
+  util.cmdline(" " .. word, true)
+end
+
+---Open stash `ref` as a commit.
+---@return boolean found
+function M.view_stash(buf, ref)
+  local url = require("nvim-fugitive.object").resolve(state(buf).repo, ref)
+  if url then
+    require("nvim-fugitive.buffers.reader").open(url, "edit")
+  end
+  return url ~= nil
+end
+
+---Open stash@{count} as a commit; say so when there is none.
+function M.view_counted_stash(buf)
+  local ref = "stash@{" .. vim.v.count .. "}"
+  if not M.view_stash(buf, ref) then
+    notify.error("no stash " .. ref)
+  end
+end
+
 return M

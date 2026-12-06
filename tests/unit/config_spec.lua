@@ -314,7 +314,10 @@ describe("summary action registry", function()
     for _, preset in ipairs({ "default", "upstream" }) do
       for lhs, action in pairs(config.presets[preset].summary) do
         if type(action) == "string" and not action:match("^cfile_") then
-          assert.truthy(registry.get(action), string.format("%s: %s -> %s", preset, lhs, action))
+          assert.truthy(
+            require("nvim-fugitive.buffers.summary.actions.dispatch").get(action),
+            string.format("%s: %s -> %s", preset, lhs, action)
+          )
         end
       end
     end
