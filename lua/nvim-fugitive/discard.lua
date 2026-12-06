@@ -301,13 +301,8 @@ local function plan(item, opts)
   return plan_file(item, opts)
 end
 
----Discard the selected items. Refuses everything if any save fails.
----@param repo fugitive.Repo
----@param items fugitive.Selection[]
----@param opts {count?: integer, has_head?: boolean, snap?: fugitive.Snapshot}
----@param cb? fun(ok: boolean)
-function M.discard(repo, items, opts, cb)
-  -- expand sections into their files
+---Sections expanded into their files; other kinds dropped.
+local function flatten(items)
   local flat = {}
   for _, it in ipairs(items) do
     if it.type == "section" then
@@ -318,84 +313,67 @@ function M.discard(repo, items, opts, cb)
       table.insert(flat, it)
     end
   end
-  if #flat == 0 then
-    notify.warn("nothing to discard")
-    if cb then
-      cb(false)
-    end
-    return
-  end
+  return flat
+end
 
-  -- 1. plan and save everything before touching anything
+---Save what discarding `it` destroys (its work tree file, and its index
+---entry when the plan touches the index) into journal entries. Nil and an
+---error when anything could not be saved.
+local function save_item(repo, it, p, journal_new)
+  local paths = { it.entry.path }
+  if it.entry.orig and it.section == "Staged" then
+    table.insert(paths, it.entry.orig)
+  end
+  for _, path in ipairs(paths) do
+    local blob, mode, err2 = save_worktree(repo, path)
+    if blob == nil then
+      return nil, "discard refused, could not save " .. path .. ": " .. (err2 or "unknown error")
+    end
+    local index_entry
+    if p.touches_index then
+      local idx, err3 = save_index(repo, path)
+      if not idx then
+        return nil, "discard refused, could not save the index entry of " .. path .. ": " .. err3
+      end
+      index_entry = idx
+    end
+    table.insert(journal_new, {
+      time = os.time(),
+      repo = repo.worktree,
+      git_dir = repo.git_dir,
+      path = path,
+      worktree_blob = blob,
+      mode = mode,
+      index_entry = index_entry,
+      kind = p.kind,
+      section = it.section,
+      status = it.entry.status,
+      session = session_id,
+    })
+  end
+  return true
+end
+
+---Plan every item and save what it destroys, before touching anything:
+---the plans and the journal entries, or nil and an error.
+local function plan_all(repo, flat, opts)
   local plans, journal_new = {}, {}
   for _, it in ipairs(flat) do
     local p, err = plan(it, vim.tbl_extend("force", opts, { repo = repo }))
     if not p then
-      notify.error(err or ("cannot discard " .. it.entry.path))
-      if cb then
-        cb(false)
-      end
-      return
+      return nil, nil, err or ("cannot discard " .. it.entry.path)
     end
-    local paths = { it.entry.path }
-    if it.entry.orig and it.section == "Staged" then
-      table.insert(paths, it.entry.orig)
-    end
-    for _, path in ipairs(paths) do
-      local blob, mode, err2 = save_worktree(repo, path)
-      if blob == nil then
-        notify.error(
-          "discard refused, could not save " .. path .. ": " .. (err2 or "unknown error")
-        )
-        if cb then
-          cb(false)
-        end
-        return
-      end
-      local index_entry
-      if p.touches_index then
-        local idx, err3 = save_index(repo, path)
-        if not idx then
-          notify.error(
-            "discard refused, could not save the index entry of " .. path .. ": " .. err3
-          )
-          if cb then
-            cb(false)
-          end
-          return
-        end
-        index_entry = idx
-      end
-      table.insert(journal_new, {
-        time = os.time(),
-        repo = repo.worktree,
-        git_dir = repo.git_dir,
-        path = path,
-        worktree_blob = blob,
-        mode = mode,
-        index_entry = index_entry,
-        kind = p.kind,
-        section = it.section,
-        status = it.entry.status,
-        session = session_id,
-      })
+    local ok, err2 = save_item(repo, it, p, journal_new)
+    if not ok then
+      return nil, nil, err2
     end
     table.insert(plans, { item = it, plan = p })
   end
+  return plans, journal_new
+end
 
-  -- 2. journal first, so a crash mid-way still leaves a recovery path
-  local journal = M.read_journal(repo)
-  vim.list_extend(journal, journal_new)
-  local ok_j, err_j = pcall(write_journal, repo, journal)
-  if not ok_j then
-    notify.error("discard refused, could not write the journal: " .. tostring(err_j))
-    if cb then
-      cb(false)
-    end
-    return
-  end
-
-  -- 3. destroy
+---Carry out the plans, then report what was saved and how to undo it.
+local function destroy(repo, plans, journal_new, cb)
   local cmds = {}
   for _, pl in ipairs(plans) do
     if pl.plan.delete then
@@ -419,6 +397,38 @@ function M.discard(repo, items, opts, cb)
       cb(ok)
     end
   end)
+end
+
+---Discard the selected items. Refuses everything if any save fails.
+---@param repo fugitive.Repo
+---@param items fugitive.Selection[]
+---@param opts {count?: integer, has_head?: boolean, snap?: fugitive.Snapshot}
+---@param cb? fun(ok: boolean)
+function M.discard(repo, items, opts, cb)
+  local function refuse(report, msg)
+    report(msg)
+    if cb then
+      cb(false)
+    end
+  end
+  local flat = flatten(items)
+  if #flat == 0 then
+    return refuse(notify.warn, "nothing to discard")
+  end
+  -- 1. plan and save everything before touching anything
+  local plans, journal_new, err = plan_all(repo, flat, opts)
+  if not plans then
+    return refuse(notify.error, err)
+  end
+  -- 2. journal first, so a crash mid-way still leaves a recovery path
+  local journal = M.read_journal(repo)
+  vim.list_extend(journal, journal_new --[[@as table]])
+  local ok_j, err_j = pcall(write_journal, repo, journal)
+  if not ok_j then
+    return refuse(notify.error, "discard refused, could not write the journal: " .. tostring(err_j))
+  end
+  -- 3. destroy
+  destroy(repo, plans, journal_new, cb)
 end
 
 local function write_blob(repo, entry)
