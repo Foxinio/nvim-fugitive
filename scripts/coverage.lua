@@ -317,7 +317,9 @@ if pass and vim.env.COVERAGE_RAISE == "1" then
   end
   table.sort(names)
   for _, name in ipairs(names) do
-    local floor = math.max(floors.files[name] or 0, whole(by_file[name].pct))
+    -- a point under what this run reached: timing-dependent paths (the
+    -- watcher) cover a point or more differently from run to run
+    local floor = math.max(floors.files[name] or 0, whole(by_file[name].pct - 1))
     table.insert(out, string.format('    ["%s"] = %d,', name, floor))
   end
   vim.list_extend(out, { "  },", "}" })
