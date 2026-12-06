@@ -22,7 +22,8 @@ make parity   # compare with upstream vim-fugitive: UPSTREAM=../vim-fugitive
 make coverage # line coverage by integration tests (luacov): UPSTREAM=... adds parity
 make lint     # stylua --check, selene, lua-language-server on lua/
 make format   # stylua
-make style    # lengths against the code style below (.style-allow keeps exceptions)
+make style    # lengths against the code style below; CI fails on anything over
+              # a limit that .style-allow does not keep (STYLE_STRICT=1)
 ```
 
 Pass `NVIM=/path/to/nvim` to run the suites with another Neovim binary.

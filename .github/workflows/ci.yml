@@ -156,7 +156,9 @@ jobs:
           /tmp/luals/bin/lua-language-server --check lua --configpath=$PWD/.luarc.json --checklevel=Warning --logpath=/tmp/luals-log | tee /tmp/luals.out
           # lua-language-server exits 0 even when it finds problems
           grep -q "no problems found" /tmp/luals.out
-      # report only for now: lengths against CONTRIBUTING's code style
+      # lengths against CONTRIBUTING's code style; fails on anything over a
+      # limit that .style-allow doesn't keep
       - name: style
         run: |
-          { echo '## Code style'; echo '```'; make -s style; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+          set -o pipefail
+          { echo '## Code style'; echo '```'; make -s style STYLE_STRICT=1 && s=0 || s=$?; echo '```'; exit $s; } | tee -a "$GITHUB_STEP_SUMMARY"
