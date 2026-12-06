@@ -115,4 +115,38 @@ describe("summary general actions", function()
     end, log)
     assert.truthy(vim.tbl_contains(msgs, "no stash stash@{3}"))
   end)
+  it("czv on a stash line opens that stash as a commit", function()
+    local repo = H.repo({ files = { ["a"] = "a\n" } })
+    repo:write("a", "A\n")
+    repo:git("stash", "-q")
+    local stash = repo:rev("stash@{0}")
+    open(repo)
+    goto_line("^stash@{0}")
+    H.feed("czv")
+    H.wait(function()
+      for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
+        if vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(w)):match("//" .. stash .. "$") then
+          return true
+        end
+      end
+    end, "stash commit shown")
+  end)
+
+  it("cu on a moved submodule's line updates it to the recorded commit", function()
+    local sub = H.repo({ files = { ["s.txt"] = "s\n" } })
+    local parent = H.repo({ files = { ["p.txt"] = "p\n" } })
+    parent:git("-c", "protocol.file.allow=always", "submodule", "add", "-q", sub.root, "sm")
+    parent:commit("add submodule")
+    local recorded = parent:rev("HEAD:sm")
+    local inner = setmetatable({ root = parent:path("sm") }, getmetatable(sub))
+    inner:git("config", "user.name", "T")
+    inner:git("config", "user.email", "t@e")
+    inner:commit("move submodule", { ["s.txt"] = "s2\n" })
+    open(parent)
+    goto_line("^%s+sm$")
+    H.feed("cu")
+    H.wait(function()
+      return inner:rev("HEAD") == recorded
+    end, "submodule back at the recorded commit")
+  end)
 end)
