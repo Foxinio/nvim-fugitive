@@ -138,8 +138,11 @@ local function load_content(repo, obj)
 end
 
 ---Upstream's User event for each object type.
-local type_events =
-  { commit = "FugitiveCommit", tree = "FugitiveTree", blob = "FugitiveBlob", tag = "FugitiveTag" }
+local type_events = {}
+type_events.commit = "FugitiveCommit"
+type_events.tree = "FugitiveTree"
+type_events.blob = "FugitiveBlob"
+type_events.tag = "FugitiveTag"
 
 ---Set up a buffer with its content: options (the index is writable), the
 ---filetype, the maps, then upstream's User events for extensions.
