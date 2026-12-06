@@ -10,11 +10,11 @@ for _, part in ipairs({ "stage", "navigate", "open", "commands" }) do
     M[k] = v
   end
 end
----The summary's actions for maps.apply (actions/registry.lua declares them).
+---The summary's actions for maps.apply (registry.lua declares them, dispatch.lua binds them).
 ---@param buf integer
 ---@return table<string, fugitive.Action>
 function M.actions(buf)
-  return require("nvim-fugitive.buffers.summary.actions.registry").actions_for(buf)
+  return require("nvim-fugitive.buffers.summary.actions.dispatch").actions_for(buf)
 end
 
 return M

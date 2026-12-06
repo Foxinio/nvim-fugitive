@@ -1,3 +1,5 @@
 # Code kept over a limit of CONTRIBUTING.md "Code style" on purpose, one
 # entry per line: a path, or path:function (e.g. lua/x.lua:M.f). The reason
 # lives in the PR that added the entry, not here.
+# action registry: data file (the action table), reason in PR 2
+lua/nvim-fugitive/buffers/summary/actions/registry.lua
