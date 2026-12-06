@@ -102,6 +102,12 @@ Files:
 - over 1000 lines only for files that carry data (long tables, config): at
   most `require`s and small helpers at the top besides the data.
 
+In a data file, a function inside the data only wires an entry to its
+behaviour (calls a function, fills in arguments). A handler that works
+something out (reads state, branches) belongs in the module of the
+behaviour it implements. Code that uses the data (lookups, dispatch,
+building maps from it) belongs in a module of its own, not after the data.
+
 Functions are measured at the module's top level only (`local function f`,
 `function M.f`, `M.f = function`, `function M:f`). Everything nested inside
 one counts towards it, with one exception: a table constructor counts as one
@@ -118,7 +124,9 @@ a code comment.
 
 A module ends by returning a name (`return M`). An inline table or function
 may be returned only when it takes 10 lines or fewer; anything larger is
-defined and named first.
+defined and named first. A function call may be returned when its arguments
+are names defined above, e.g.
+`return require("telescope").register_extension(extension)`.
 
 ### Tests (`tests/`)
 
