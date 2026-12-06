@@ -16,7 +16,7 @@ return {
     ["lua/nvim-fugitive/buffers/summary/actions/dispatch.lua"] = 100,
     ["lua/nvim-fugitive/buffers/summary/actions/init.lua"] = 100,
     ["lua/nvim-fugitive/buffers/summary/actions/navigate.lua"] = 54,
-    ["lua/nvim-fugitive/buffers/summary/actions/open.lua"] = 79,
+    ["lua/nvim-fugitive/buffers/summary/actions/open.lua"] = 80,
     ["lua/nvim-fugitive/buffers/summary/actions/registry.lua"] = 86,
     ["lua/nvim-fugitive/buffers/summary/actions/stage.lua"] = 86,
     ["lua/nvim-fugitive/buffers/summary/actions/util.lua"] = 100,
@@ -63,7 +63,7 @@ return {
     ["lua/nvim-fugitive/ui/output.lua"] = 91,
     ["lua/nvim-fugitive/ui/terminal.lua"] = 97,
     ["lua/nvim-fugitive/ui/window_select.lua"] = 89,
-    ["lua/nvim-fugitive/watch.lua"] = 90,
+    ["lua/nvim-fugitive/watch.lua"] = 91,
     ["plugin/fugitive.lua"] = 88,
   },
 }
