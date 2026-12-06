@@ -144,3 +144,7 @@ jobs:
           /tmp/luals/bin/lua-language-server --check lua --configpath=$PWD/.luarc.json --checklevel=Warning --logpath=/tmp/luals-log | tee /tmp/luals.out
           # lua-language-server exits 0 even when it finds problems
           grep -q "no problems found" /tmp/luals.out
+      # report only for now: lengths against CONTRIBUTING's code style
+      - name: style
+        run: |
+          { echo '## Code style'; echo '```'; make -s style; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"

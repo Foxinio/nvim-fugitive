@@ -12,7 +12,7 @@ LUACOV    := $(DEPS)/luacov
 INIT    := tests/minimal_init.lua
 BUSTED   = $(NVIM) --headless --noplugin -u $(INIT) -c "PlenaryBustedDirectory $(1) {minimal_init = '$(INIT)', sequential = true, timeout = 60000}"
 
-.PHONY: test unit integration parity coverage lint format deps clean
+.PHONY: test unit integration parity coverage style lint format deps clean
 
 test: unit integration
 
@@ -43,6 +43,11 @@ coverage: deps $(LUACOV)
 
 $(LUACOV):
 	git clone --depth 1 https://github.com/lunarmodules/luacov $(LUACOV)
+
+# File and function lengths against CONTRIBUTING.md "Code style";
+# STYLE_STRICT=1 fails on anything over a limit that .style-allow doesn't keep.
+style:
+	STYLE_STRICT=$(STYLE_STRICT) $(NVIM) -l scripts/style.lua
 
 lint:
 	stylua --check lua plugin tests scripts
