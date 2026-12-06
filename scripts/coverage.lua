@@ -120,7 +120,7 @@ table.insert(
 )
 
 -- Floors (.coverage-min.lua): the total, each file (whole percent), and the
--- code lines a PR changes. COVERAGE_RAISE=1 raises them once all pass.
+-- code lines a PR changes (in all and in each file). COVERAGE_RAISE=1 raises them once all pass.
 local floors_file = root .. "/.coverage-min.lua"
 local ok_floors, floors = pcall(dofile, floors_file)
 if not ok_floors or type(floors) ~= "table" then
@@ -142,6 +142,7 @@ for _, r in ipairs(rows) do
   end
 end
 local change_hit, change_code -- with COVERAGE_BASE: the changed code lines
+local file_changes = {} -- with COVERAGE_BASE: {file, hit, code} per changed file
 local comment, verdict_at -- with COVERAGE_BASE: the PR comment, its verdict line
 
 -- Coverage of the changes: the lines each file has new since COVERAGE_BASE,
@@ -206,6 +207,8 @@ if base and base ~= "" then
       end
     end
     all_hit, all_code = all_hit + hit, all_code + code
+    table.insert(file_changes, { file = f, hit = hit, code = code })
+    local short = floors.changes and code > 0 and 100 * hit / code < floors.changes
     local r = by_file[f]
     table.insert(
       out,
@@ -213,7 +216,7 @@ if base and base ~= "" then
         "| `%s` | %s | %s |",
         f,
         r and (pct(r.hits, r.hits + r.missed) .. (below[f] and " ✗" or "")) or "–",
-        changes(hit, code)
+        changes(hit, code) .. (short and " ✗" or "")
       )
     )
   end
@@ -258,11 +261,19 @@ if change_code and change_code > 0 and floors.changes then
   if p < floors.changes then
     table.insert(failures, string.format("changes %.1f%% < %s%%", p, floors.changes))
   end
+  for _, c in ipairs(file_changes) do
+    if c.code > 0 and 100 * c.hit / c.code < floors.changes then
+      table.insert(
+        failures,
+        string.format("changes in %s %.1f%% < %s%%", c.file, 100 * c.hit / c.code, floors.changes)
+      )
+    end
+  end
 end
 local pass = #failures == 0
 local verdict = pass
     and string.format(
-      "coverage: %.2f%% (floors: total %s%%, each file, changed lines %s%%)",
+      "coverage: %.2f%% (floors: total %s%%, each file, changed lines %s%% in all and in each file)",
       total.pct,
       floors.total or "–",
       floors.changes or "–"
@@ -306,7 +317,9 @@ if pass and vim.env.COVERAGE_RAISE == "1" then
   end
   table.sort(names)
   for _, name in ipairs(names) do
-    local floor = math.max(floors.files[name] or 0, whole(by_file[name].pct))
+    -- a point under what this run reached: timing-dependent paths (the
+    -- watcher) cover a point or more differently from run to run
+    local floor = math.max(floors.files[name] or 0, whole(by_file[name].pct - 1))
     table.insert(out, string.format('    ["%s"] = %d,', name, floor))
   end
   vim.list_extend(out, { "  },", "}" })

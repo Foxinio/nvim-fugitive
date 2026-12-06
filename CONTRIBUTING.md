@@ -22,6 +22,7 @@ make parity   # compare with upstream vim-fugitive: UPSTREAM=../vim-fugitive
 make coverage # line coverage by integration tests (luacov): UPSTREAM=... adds parity
 make lint     # stylua --check, selene, lua-language-server on lua/
 make format   # stylua
+make style    # lengths against the code style below (.style-allow keeps exceptions)
 ```
 
 Pass `NVIM=/path/to/nvim` to run the suites with another Neovim binary.
@@ -172,9 +173,10 @@ It fails when coverage drops below a floor in `.coverage-min.lua`:
 - `total`: the whole plugin;
 - `files`: each file, in whole percent, with half a point of slack because
   the same code covers a few tenths differently between runs (a new file has
-  no floor until the next raise);
-- `changes`: the code lines a PR adds or changes (95%), checked when
-  `COVERAGE_BASE` is set, as it is on PRs.
+  no floor until the next raise); CI raises a file's floor to a point under
+  what the run reached, since a timing-dependent file can move by more;
+- `changes`: the code lines a PR adds or changes (95%), in all and in each
+  changed file, checked when `COVERAGE_BASE` is set, as it is on PRs.
 
 The floors only go up by themselves: on a PR from this repository, the CI
 `coverage` job raises any floor that coverage now exceeds and commits

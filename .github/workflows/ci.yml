@@ -82,7 +82,19 @@ jobs:
           version: stable
       # posts the per-file table to the job summary; fails below a floor; on
       # this repository's PRs, raises the floors once all pass
-      - run: make coverage UPSTREAM=upstream COVERAGE_BASE=${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }} COVERAGE_RAISE=${{ env.OWN_PR == 'true' && '1' || '' }}
+      # the PR's base as GitHub has it now: in a stack of PRs the event names
+      # the stack's bottom (main), not the PR below this one
+      - name: coverage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          RAISE: ${{ env.OWN_PR == 'true' && '1' || '' }}
+        run: |
+          base=
+          if [ -n "$PR" ]; then
+            base=origin/$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .base.ref)
+          fi
+          make coverage UPSTREAM=upstream COVERAGE_BASE="$base" COVERAGE_RAISE="$RAISE"
       # a push with GITHUB_TOKEN starts no workflow, so this cannot loop
       - name: commit raised floors
         if: env.OWN_PR == 'true'
@@ -144,3 +156,7 @@ jobs:
           /tmp/luals/bin/lua-language-server --check lua --configpath=$PWD/.luarc.json --checklevel=Warning --logpath=/tmp/luals-log | tee /tmp/luals.out
           # lua-language-server exits 0 even when it finds problems
           grep -q "no problems found" /tmp/luals.out
+      # report only for now: lengths against CONTRIBUTING's code style
+      - name: style
+        run: |
+          { echo '## Code style'; echo '```'; make -s style; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
