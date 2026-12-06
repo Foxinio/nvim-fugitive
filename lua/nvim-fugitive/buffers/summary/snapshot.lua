@@ -339,8 +339,8 @@ local function untracked_children(run, st, expanded)
   return children
 end
 
-local function inline_diffs(run, st, expanded, children)
-  local diffs = { Unstaged = {}, Staged = {}, Untracked = {}, Unmerged = {} }
+---The paths expanded with `=` per file section, or nil when none is.
+local function wanted_paths(expanded)
   local want = { Unstaged = {}, Staged = {}, Untracked = {}, Unmerged = {} }
   local any = false
   for key, open in pairs(expanded) do
@@ -350,9 +350,12 @@ local function inline_diffs(run, st, expanded, children)
       any = true
     end
   end
-  if not any then
-    return diffs
-  end
+  return any and want or nil
+end
+
+---Each file section's entries by path; expanded untracked directories add
+---their files.
+local function entries_by_path(st, children)
   local function by_path(list)
     local m = {}
     for _, e in ipairs(list) do
@@ -371,59 +374,70 @@ local function inline_diffs(run, st, expanded, children)
       entries.Untracked[e.path] = e
     end
   end
+  return entries
+end
+
+---A submodule's diff as one pseudo-hunk: its commits (--submodule=log) and,
+---when its content is dirty, its own short status.
+local function submodule_diff(run, base, section, p, e)
+  local text = run(vim.list_extend(vim.deepcopy(base), { "--submodule=log", "--", p })).stdout
+  local dirty = e.sub and (e.sub:sub(3, 3) == "M" or e.sub:sub(4, 4) == "U")
+  if section == "Unstaged" and dirty then
+    local inner = run({ "-C", p, "status", "--short" }).stdout or ""
+    if inner ~= "" then
+      text = text .. inner:gsub("[^\n]+", function(l)
+        return "  " .. l
+      end)
+    end
+  end
+  return {
+    path = p,
+    header = {},
+    hunks = { { header = "", lines = lines_of({ code = 0, stdout = text }), submodule = true } },
+    binary = false,
+    submodule = true,
+  }
+end
+
+---Diffs of the expanded Unstaged or Staged files: one `git diff` for the
+---files (renames with their old path), one per submodule.
+local function tracked_diffs(run, section, paths_wanted, entries, out)
+  local paths, subs = {}, {}
+  for _, p in ipairs(paths_wanted) do
+    local e = entries[p]
+    if e and e.submodule then
+      table.insert(subs, p)
+    elseif e then
+      table.insert(paths, p)
+      if e.orig then
+        table.insert(paths, e.orig)
+      end
+    end
+  end
+  local base = { "diff", "--no-ext-diff", "--no-color", "-M" }
+  if section == "Staged" then
+    table.insert(base, "--cached")
+  end
+  if #paths > 0 then
+    local args = vim.list_extend(vim.deepcopy(base), { "--" })
+    for _, f in ipairs(diff_mod.parse(run(vim.list_extend(args, paths)).stdout)) do
+      out[f.path] = f
+    end
+  end
+  for _, p in ipairs(subs) do
+    out[p] = submodule_diff(run, base, section, p, entries[p])
+  end
+end
+
+local function inline_diffs(run, st, expanded, children)
+  local diffs = { Unstaged = {}, Staged = {}, Untracked = {}, Unmerged = {} }
+  local want = wanted_paths(expanded)
+  if not want then
+    return diffs
+  end
+  local entries = entries_by_path(st, children)
   for _, section in ipairs({ "Unstaged", "Staged" }) do
-    local paths, subs = {}, {}
-    for _, p in ipairs(want[section]) do
-      local e = entries[section][p]
-      if e then
-        if e.submodule then
-          table.insert(subs, p)
-        else
-          table.insert(paths, p)
-          if e.orig then
-            table.insert(paths, e.orig)
-          end
-        end
-      end
-    end
-    local base = { "diff", "--no-ext-diff", "--no-color", "-M" }
-    if section == "Staged" then
-      table.insert(base, "--cached")
-    end
-    if #paths > 0 then
-      local args = vim.list_extend(vim.deepcopy(base), { "--" })
-      vim.list_extend(args, paths)
-      for _, f in ipairs(diff_mod.parse(run(args).stdout)) do
-        diffs[section][f.path] = f
-      end
-    end
-    for _, p in ipairs(subs) do
-      local args = vim.list_extend(vim.deepcopy(base), { "--submodule=log", "--", p })
-      local text = run(args).stdout
-      -- dirty content inside the submodule: its own short status
-      local e = entries[section][p]
-      if
-        section == "Unstaged"
-        and e
-        and e.sub
-        and (e.sub:sub(3, 3) == "M" or e.sub:sub(4, 4) == "U")
-      then
-        local inner = run({ "-C", p, "status", "--short" }).stdout or ""
-        if inner ~= "" then
-          text = text
-            .. inner:gsub("[^\n]+", function(l)
-              return "  " .. l
-            end)
-        end
-      end
-      diffs[section][p] = {
-        path = p,
-        header = {},
-        hunks = { { header = "", lines = lines_of({ code = 0, stdout = text }), submodule = true } },
-        binary = false,
-        submodule = true,
-      }
-    end
+    tracked_diffs(run, section, want[section], entries[section], diffs[section])
   end
   for _, p in ipairs(want.Untracked) do
     if entries.Untracked[p] and not p:match("/$") then
@@ -438,66 +452,41 @@ local function inline_diffs(run, st, expanded, children)
   for _, p in ipairs(want.Unmerged) do
     if entries.Unmerged[p] then
       local f = diff_mod.parse(run({ "diff", "--no-ext-diff", "--no-color", "--", p }).stdout)[1]
-      if f then
-        diffs.Unmerged[p] = f
-      end
+      diffs.Unmerged[p] = f
     end
   end
   return diffs
 end
 
----@param repo fugitive.Repo
----@param run fun(args: string[]): fugitive.ExecResult
----@param expanded table<string, boolean> "Section\0path" keys
----@return fugitive.Snapshot
-function M.gather(repo, run, expanded)
-  ---@type fugitive.Snapshot
-  local snap = {
-    headers = {},
-    logs = {},
-    stashes = {},
-    diffs = {},
-    stash_diffs = {},
-    commit_diffs = {},
-    untracked_children = {},
-    status = status_mod.parse(""),
-    head = "",
-  }
-  local st
-  if repo.worktree then
-    local res = run(status_mod.args)
-    if res.code ~= 0 then
-      snap.error = require("nvim-fugitive.git.exec").error_text(res)
-      snap.status = status_mod.parse("")
-      snap.head = "?"
-      return snap
-    end
-    st = status_mod.parse(res.stdout)
-  else
+---The status of the work tree (a bare repository has none), or the error
+---text when `git status` fails.
+---@return fugitive.Status?, string? error
+local function read_status(repo, run)
+  if not repo.worktree then
     -- bare repository: no work tree, no index status (upstream "Bare: yes")
-    st = status_mod.parse("")
+    local st = status_mod.parse("")
     st.head = repo:head()
     st.oid = repo:rev_parse("HEAD")
+    return st
   end
-  snap.status = st
+  local res = run(status_mod.args)
+  if res.code ~= 0 then
+    return nil, require("nvim-fugitive.git.exec").error_text(res)
+  end
+  return status_mod.parse(res.stdout)
+end
 
-  local branch = st.head
-  local short_head = lines_of(run({ "rev-parse", "--short", "HEAD", "--" }))[1]
-  local head = branch or short_head or ""
-  snap.head = head
-
-  local pull_ref, pull_type, push_ref, fetch_remote, push_remote = tracking_refs(repo, branch)
-  local push_short = short_ref(push_ref)
-  local pull_short = short_ref(pull_ref)
+---The header lines: Head, Merge/Rebase/Pull, Push, Bare, Help.
+local function headers(snap, repo, t)
   local function header(key, value)
     if value and value ~= "" then
       table.insert(snap.headers, { key = key, value = value })
     end
   end
-  header("Head", head)
-  header(pull_type, pull_short)
-  if push_ref ~= pull_ref then
-    header("Push", push_short)
+  header("Head", snap.head)
+  header(t.pull_type, short_ref(t.pull_ref))
+  if t.push_ref ~= t.pull_ref then
+    header("Push", short_ref(t.push_ref))
   end
   if not repo.worktree then
     header("Bare", "yes")
@@ -506,35 +495,42 @@ function M.gather(repo, run, expanded)
   if not (hints and (falsy(hints:lower()) or hints == "no|off")) then
     header("Help", "g?")
   end
+end
 
-  snap.rebasing = rebase_state(repo, short_head and #short_head or nil)
-  snap.sequencing = sequencer_state(repo, run)
-  snap.uninitialized = {}
+local function uninitialized(repo, run)
+  local out = {}
   if repo.worktree and vim.uv.fs_stat(repo.worktree .. "/.gitmodules") then
     for _, l in ipairs(lines_of(run({ "submodule", "status" }))) do
       -- "-<sha> <path>" for submodules that are not initialized
       local path = l:match("^%-%x+%s+(%S+)")
       if path then
-        table.insert(snap.uninitialized, vim.trim(path))
+        table.insert(out, vim.trim(path))
       end
     end
   end
+  return out
+end
+
+---Rebase, cherry-pick/revert, uninitialized submodules and bisect; the
+---bisect's "Bisect: 5 left" goes after the Head/Merge/Push lines, before Help.
+local function states(snap, repo, run, short_head)
+  snap.rebasing = rebase_state(repo, short_head and #short_head or nil)
+  snap.sequencing = sequencer_state(repo, run)
+  snap.uninitialized = uninitialized(repo, run)
   snap.bisecting = M.bisect_state(repo, run)
   if snap.bisecting then
-    -- "Bisect: 5 left" after the Head/Merge/Push lines, before Help
-    local help
-    if snap.headers[#snap.headers] and snap.headers[#snap.headers].key == "Help" then
-      help = table.remove(snap.headers)
-    end
+    local last = snap.headers[#snap.headers]
+    local help = last and last.key == "Help" and table.remove(snap.headers) or nil
     table.insert(snap.headers, { key = "Bisect", value = snap.bisecting.left })
     if help then
       table.insert(snap.headers, help)
     end
   end
-  snap.untracked_children = untracked_children(run, st, expanded or {})
-  snap.diffs = inline_diffs(run, st, expanded or {}, snap.untracked_children)
+end
 
-  -- Unpushed / Unpulled, following upstream's rules
+---Unpushed / Unpulled, following upstream's rules: against the push ref and
+---the upstream, or any remote when neither exists.
+local function unpushed_unpulled(snap, run, st, t)
   local limit = require("nvim-fugitive.config").get().summary.log_limit
   local function range_log(old, new)
     if not old or old == "" or not new or new == "" then
@@ -552,76 +548,100 @@ function M.gather(repo, run, expanded)
       )
     end
   end
-  local head_rev = st.oid and head or ""
-  local unique_push = push_ref == pull_ref and "" or push_ref
+  local push_short, pull_short = short_ref(t.push_ref), short_ref(t.pull_ref)
+  local head_rev = st.oid and snap.head or ""
+  local unique_push = t.push_ref == t.pull_ref and "" or t.push_ref
   local unpushed_push = range_log(unique_push, head_rev)
-  local unpushed_pull
-  if st.ahead == 0 then
-    unpushed_pull = { entries = {}, overflow = false, error = false }
-  else
-    unpushed_pull = range_log(pull_ref, head_rev)
-  end
+  local unpushed_pull = st.ahead == 0 and { entries = {}, overflow = false, error = false }
+    or range_log(t.pull_ref, head_rev)
   -- a push ref that does not exist at the remote: use the pull ref
   if unpushed_push.error == true then
     unpushed_push = unpushed_pull
   end
   add("Unpushed", "Unpushed:push", "Unpushed to " .. push_short, unpushed_push)
   add("Unpushed", "Unpushed:upstream", "Unpushed to " .. pull_short, unpushed_pull)
+  local remotes = (t.push_remote .. t.fetch_remote) ~= ""
   if
     unpushed_push.error
     and unpushed_pull.error
     and not snap.rebasing
-    and (push_remote .. fetch_remote) ~= ""
+    and remotes
     and head_rev ~= ""
   then
-    add(
-      "Unpushed",
-      "Unpushed:any",
-      "Unpushed to *",
-      query_log(run, { head_rev, "--not", "--remotes" }, limit)
-    )
+    local any = query_log(run, { head_rev, "--not", "--remotes" }, limit)
+    add("Unpushed", "Unpushed:any", "Unpushed to *", any)
   end
   add("Unpulled", "Unpulled:push", "Unpulled from " .. push_short, range_log(head_rev, unique_push))
-  if pull_ref ~= "" and st.behind ~= 0 then
-    add(
-      "Unpulled",
-      "Unpulled:upstream",
-      "Unpulled from " .. pull_short,
-      range_log(head_rev, pull_ref)
-    )
+  if t.pull_ref ~= "" and st.behind ~= 0 then
+    local log = range_log(head_rev, t.pull_ref)
+    add("Unpulled", "Unpulled:upstream", "Unpulled from " .. pull_short, log)
   end
+end
 
-  -- commits expanded with `=`: their own diff
+---Commits expanded with `=`: their own diff.
+local function commit_diffs(snap, run, expanded)
   for _, log in ipairs(snap.logs) do
     for _, e in ipairs(log.entries) do
-      if expanded and expanded[log.id .. "\0" .. e.commit] and not snap.commit_diffs[e.commit] then
+      if expanded[log.id .. "\0" .. e.commit] and not snap.commit_diffs[e.commit] then
         local diff = run({ "show", "--format=", "--no-color", "--no-ext-diff", e.commit })
         snap.commit_diffs[e.commit] = diff_mod.parse(diff.stdout or "")
       end
     end
   end
+end
 
-  if st.stash > 0 then
-    for _, l in ipairs(lines_of(run({ "stash", "list", "--format=%gd%x09%gs" }))) do
-      local ref, subject = l:match("^(%S+)\t(.*)$")
-      if ref then
-        table.insert(snap.stashes, { ref = ref, subject = subject })
-        if expanded and expanded["Stash\0" .. ref] then
-          local diff = run({
-            "stash",
-            "show",
-            "-p",
-            "--include-untracked",
-            "--no-color",
-            "--no-ext-diff",
-            ref,
-          })
-          snap.stash_diffs[ref] = diff_mod.parse(diff.stdout or "")
-        end
+---The stash list, with the diff of each stash expanded with `=`.
+local function stashes(snap, run, expanded)
+  for _, l in ipairs(lines_of(run({ "stash", "list", "--format=%gd%x09%gs" }))) do
+    local ref, subject = l:match("^(%S+)\t(.*)$")
+    if ref then
+      table.insert(snap.stashes, { ref = ref, subject = subject })
+      if expanded["Stash\0" .. ref] then
+        local args = { "stash", "show", "-p", "--include-untracked", "--no-color", "--no-ext-diff" }
+        local diff = run(vim.list_extend(args, { ref }))
+        snap.stash_diffs[ref] = diff_mod.parse(diff.stdout or "")
       end
     end
   end
+end
 
+---@param repo fugitive.Repo
+---@param run fun(args: string[]): fugitive.ExecResult
+---@param expanded table<string, boolean> "Section\0path" keys
+---@return fugitive.Snapshot
+function M.gather(repo, run, expanded)
+  expanded = expanded or {}
+  ---@type fugitive.Snapshot
+  local snap = {
+    headers = {},
+    logs = {},
+    stashes = {},
+    diffs = {},
+    stash_diffs = {},
+    commit_diffs = {},
+    untracked_children = {},
+    status = status_mod.parse(""),
+    head = "",
+  }
+  local st, err = read_status(repo, run)
+  if not st then
+    snap.error, snap.head = err, "?"
+    return snap
+  end
+  snap.status = st
+  local short_head = lines_of(run({ "rev-parse", "--short", "HEAD", "--" }))[1]
+  snap.head = st.head or short_head or ""
+  local t = {}
+  t.pull_ref, t.pull_type, t.push_ref, t.fetch_remote, t.push_remote = tracking_refs(repo, st.head)
+  headers(snap, repo, t)
+  states(snap, repo, run, short_head)
+  snap.untracked_children = untracked_children(run, st, expanded)
+  snap.diffs = inline_diffs(run, st, expanded, snap.untracked_children)
+  unpushed_unpulled(snap, run, st, t)
+  commit_diffs(snap, run, expanded)
+  if st.stash > 0 then
+    stashes(snap, run, expanded)
+  end
   snap.discarded = require("nvim-fugitive.discard").session_latest(repo)
   return snap
 end
