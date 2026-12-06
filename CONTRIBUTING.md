@@ -91,6 +91,71 @@ Principles (see [project.md](project.md) §6): one git execution layer
 buffers, integrations loaded lazily with `pcall(require, …)`, and every
 mutation ends in `User FugitiveChanged`.
 
+## Code style
+
+### Plugin code (`lua/`, `plugin/`, `ftplugin/`, `autoload/`)
+
+Files:
+
+- around 500 lines is the aim; up to 700 needs no explanation;
+- 700–1000 lines only with a good reason;
+- over 1000 lines only for files that carry data (long tables, config): at
+  most `require`s and small helpers at the top besides the data.
+
+In a data file, a function inside the data only wires an entry to its
+behaviour (calls a function, fills in arguments). A handler that works
+something out (reads state, branches) belongs in the module of the
+behaviour it implements. Code that uses the data (lookups, dispatch,
+building maps from it) belongs in a module of its own, not after the data.
+
+Functions are measured at the module's top level only (`local function f`,
+`function M.f`, `M.f = function`, `function M:f`). Everything nested inside
+one counts towards it, with one exception: a table constructor counts as one
+line however it is formatted, plus the full length of any functions defined
+inside it.
+
+- 20–50 lines is the aim; 50–70 is accepted, under 50 preferred;
+- 70–100 lines only with a good reason;
+- over 100 lines only for functions made mostly of nested callbacks and
+  continuations, with the logic moved to helpers those callbacks call.
+
+A good reason belongs in the commit message or the PR description, never in
+a code comment.
+
+A module ends by returning a name (`return M`). An inline table or function
+may be returned only when it takes 10 lines or fewer; anything larger is
+defined and named first. A function call may be returned when its arguments
+are names defined above, e.g.
+`return require("telescope").register_extension(extension)`.
+
+### Tests (`tests/`)
+
+The length limits above don't apply; any lengths below are suggestions.
+
+- One feature per spec file, named after it (`blame_spec.lua`). A thorough
+  spec of one element of a feature may be as long as it needs; split a file
+  only when it mixes separate features, never for length alone.
+- `describe` names the area; `it` states the behaviour as a sentence
+  ("stages the file under the cursor"), so a failure reads on its own.
+- Each `it` arranges, acts and asserts one behaviour, ideally in under about
+  40 lines. A long scenario is fine with its steps marked by short comments.
+  A bug fix gets its own regression `it`, named after the behaviour that
+  broke.
+- Little logic: loops only to run one test over a table of parameters, no
+  `if` that can skip an assertion, and expected values written out, not
+  computed with the code under test.
+- A helper used by one spec is a local function at the top of that spec; one
+  used by two or more moves to `tests/helpers.lua` (split into
+  `tests/helpers/<area>.lua` once that passes about 500 lines). Helper
+  modules end in `return M` too.
+- Wait only with `H.wait(cond, "label")`, never a fixed sleep, and restore
+  any changed state in `after_each` (see the hermetic rules above).
+- `assert.are.same(expected, actual)`, expected first. Compare a whole
+  result (buffer lines, a table) rather than many small checks, and give
+  lookups that can fail a message:
+  `assert(H.find_line(p), "no line matching " .. p)`.
+- `tests/fixtures/` holds data and has no length limit.
+
 ## Coverage
 
 `make coverage` runs unit, integration and (when `UPSTREAM` is a checkout)
