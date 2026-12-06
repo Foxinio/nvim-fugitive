@@ -58,6 +58,104 @@ local function map_actions(map, list)
   end
 end
 
+---A mapping's action on the selected entry, when there is one.
+local function on_selected(prompt_bufnr, fn)
+  return function()
+    local c = selected(prompt_bufnr)
+    if c then
+      fn(c)
+    end
+  end
+end
+
+---Yank `field` of the selected commit.
+local function yank(field)
+  return function(c)
+    vim.fn.setreg(vim.v.register, c[field])
+    notify.info("yanked " .. c[field])
+  end
+end
+
+---The log picker's keys: diff against, checkout, revert, cherry-pick, yank
+---and browse the selected commit.
+local function log_mappings(repo, origin, prompt_bufnr)
+  local function on(fn)
+    return on_selected(prompt_bufnr, fn)
+  end
+  return {
+    {
+      "<M-d>",
+      on(function(c)
+        if vim.api.nvim_buf_is_valid(origin) then
+          vim.api.nvim_set_current_buf(origin)
+          require("nvim-fugitive.buffers.diffsplit").split({ against = c.sha })
+        end
+      end),
+    },
+    {
+      "<M-c>",
+      on(function(c)
+        git(repo, { "checkout", "--detach", c.sha })
+      end),
+    },
+    {
+      "<M-r>",
+      on(function(c)
+        git(repo, { "revert", c.sha })
+      end),
+    },
+    {
+      "<M-p>",
+      on(function(c)
+        git(repo, { "cherry-pick", c.sha })
+      end),
+    },
+    { "<C-y>", on(yank("short")) },
+    { "<M-y>", on(yank("sha")) },
+    {
+      "<M-b>",
+      on(function(c)
+        require("nvim-fugitive.cmd.browse").browse(
+          { arg = c.sha, count = -1, line1 = 0, range = 0, buf = origin },
+          false
+        )
+      end),
+    },
+  }
+end
+
+---<CR> in the log picker: the caller's on_select, else the commit, or (in
+---a history picker) the file as it was in that commit.
+local function log_open(repo, opts, c)
+  if opts.on_select then
+    return opts.on_select(c)
+  end
+  local reader = require("nvim-fugitive.buffers.reader")
+  if opts.path then
+    reader.open(object.format(repo.git_dir, c.sha, opts.path), "edit", opts.lnum)
+    return
+  end
+  reader.open(object.format(repo.git_dir, c.sha), "edit")
+end
+
+---A log entry: short sha, date, author, subject and refs.
+local function log_entry(displayer)
+  return function(c)
+    return {
+      value = c,
+      ordinal = c.short .. " " .. c.author .. " " .. c.subject .. " " .. c.refs,
+      display = function()
+        return displayer({
+          { c.short, "TelescopeResultsIdentifier" },
+          { c.date, "TelescopeResultsComment" },
+          { c.author, "TelescopeResultsConstant" },
+          c.subject .. (c.refs ~= "" and (" (" .. c.refs .. ")") or ""),
+        })
+      end,
+    }
+  end
+end
+
 ---@param opts? {repo?: fugitive.Repo, args?: string[], prompt_title?: string, on_select?: fun(c: table), origin_buf?: integer, path?: string, lnum?: integer}
 function M.log(opts)
   opts = opts or {}
@@ -74,23 +172,7 @@ function M.log(opts)
   pickers
     .new(opts, {
       prompt_title = opts.prompt_title or "Git log",
-      finder = finders.new_table({
-        results = commits,
-        entry_maker = function(c)
-          return {
-            value = c,
-            ordinal = c.short .. " " .. c.author .. " " .. c.subject .. " " .. c.refs,
-            display = function()
-              return displayer({
-                { c.short, "TelescopeResultsIdentifier" },
-                { c.date, "TelescopeResultsComment" },
-                { c.author, "TelescopeResultsConstant" },
-                c.subject .. (c.refs ~= "" and (" (" .. c.refs .. ")") or ""),
-              })
-            end,
-          }
-        end,
-      }),
+      finder = finders.new_table({ results = commits, entry_maker = log_entry(displayer) }),
       sorter = conf.generic_sorter(opts),
       previewer = command_previewer(repo, "git show", function(e)
         local args = { "show", "--stat", "-p", "--no-color", e.value.sha }
@@ -100,96 +182,10 @@ function M.log(opts)
         return args
       end),
       attach_mappings = function(prompt_bufnr, map)
-        actions.select_default:replace(function()
-          local c = selected(prompt_bufnr)
-          if not c then
-            return
-          end
-          if opts.on_select then
-            return opts.on_select(c)
-          end
-          if opts.path then
-            -- history pickers: the file as it was in that commit
-            require("nvim-fugitive.buffers.reader").open(
-              object.format(repo.git_dir, c.sha, opts.path),
-              "edit",
-              opts.lnum
-            )
-            return
-          end
-          require("nvim-fugitive.buffers.reader").open(object.format(repo.git_dir, c.sha), "edit")
-        end)
-        map_actions(map, {
-          {
-            "<M-d>",
-            function()
-              local c = selected(prompt_bufnr)
-              if c and vim.api.nvim_buf_is_valid(origin) then
-                vim.api.nvim_set_current_buf(origin)
-                require("nvim-fugitive.buffers.diffsplit").split({ against = c.sha })
-              end
-            end,
-          },
-          {
-            "<M-c>",
-            function()
-              local c = selected(prompt_bufnr)
-              if c then
-                git(repo, { "checkout", "--detach", c.sha })
-              end
-            end,
-          },
-          {
-            "<M-r>",
-            function()
-              local c = selected(prompt_bufnr)
-              if c then
-                git(repo, { "revert", c.sha })
-              end
-            end,
-          },
-          {
-            "<M-p>",
-            function()
-              local c = selected(prompt_bufnr)
-              if c then
-                git(repo, { "cherry-pick", c.sha })
-              end
-            end,
-          },
-          {
-            "<C-y>",
-            function()
-              local c = selected(prompt_bufnr)
-              if c then
-                vim.fn.setreg(vim.v.register, c.short)
-                notify.info("yanked " .. c.short)
-              end
-            end,
-          },
-          {
-            "<M-y>",
-            function()
-              local c = selected(prompt_bufnr)
-              if c then
-                vim.fn.setreg(vim.v.register, c.sha)
-                notify.info("yanked " .. c.sha)
-              end
-            end,
-          },
-          {
-            "<M-b>",
-            function()
-              local c = selected(prompt_bufnr)
-              if c then
-                require("nvim-fugitive.cmd.browse").browse(
-                  { arg = c.sha, count = -1, line1 = 0, range = 0, buf = origin },
-                  false
-                )
-              end
-            end,
-          },
-        })
+        actions.select_default:replace(on_selected(prompt_bufnr, function(c)
+          log_open(repo, opts, c)
+        end))
+        map_actions(map, log_mappings(repo, origin, prompt_bufnr))
         return true
       end,
     })
@@ -240,6 +236,81 @@ function M.choose(items, opts, cb)
     :find()
 end
 
+---<CR> in the refs picker: the caller's on_select, else check the ref out
+---(a remote branch: its local branch, created to track it if missing).
+local function refs_checkout(repo, opts, r)
+  if opts.on_select then
+    return opts.on_select(r)
+  end
+  if r.kind == "remote" then
+    local localname = r.name:gsub("^[^/]+/", "")
+    if repo:rev_parse("refs/heads/" .. localname) then
+      git(repo, { "checkout", localname })
+    else
+      git(repo, { "checkout", "--track", r.name })
+    end
+  else
+    git(repo, { "checkout", r.name })
+  end
+end
+
+---The files that differ from `r`, in the quickfix list.
+local function refs_changed_files(repo, r)
+  local files = repo:lines({ "diff", "--name-only", r.ref, "--" }) or {}
+  local items = {}
+  for _, f in ipairs(files) do
+    table.insert(items, { filename = repo:abs(f), lnum = 1, text = "changed vs " .. r.name })
+  end
+  vim.fn.setqflist({}, " ", { title = "git diff --name-only " .. r.name, items = items })
+  vim.cmd("copen")
+end
+
+---The refs picker's keys: merge, rebase onto, and list the files changed.
+local function refs_mappings(repo, prompt_bufnr)
+  return {
+    {
+      "<M-m>",
+      on_selected(prompt_bufnr, function(r)
+        git(repo, { "merge", r.name })
+      end),
+    },
+    {
+      "<M-r>",
+      on_selected(prompt_bufnr, function(r)
+        git(repo, { "rebase", r.name })
+      end),
+    },
+    {
+      "<M-d>",
+      on_selected(prompt_bufnr, function(r)
+        refs_changed_files(repo, r)
+      end),
+    },
+  }
+end
+
+---A ref entry: kind, name, sha, date and subject.
+local function ref_entry(displayer)
+  return function(r)
+    return {
+      value = r,
+      ordinal = r.name .. " " .. r.subject,
+      display = function()
+        return displayer({
+          { r.kind, "TelescopeResultsComment" },
+          {
+            r.name,
+            r.kind == "branch" and "TelescopeResultsIdentifier" or "TelescopeResultsConstant",
+          },
+          { r.sha, "TelescopeResultsNumber" },
+          { r.date, "TelescopeResultsComment" },
+          r.subject,
+        })
+      end,
+    }
+  end
+end
+
 ---@param opts? {repo?: fugitive.Repo, prompt_title?: string, on_select?: fun(r: table)}
 function M.refs(opts)
   opts = opts or {}
@@ -255,27 +326,7 @@ function M.refs(opts)
   pickers
     .new(opts, {
       prompt_title = opts.prompt_title or "Git refs",
-      finder = finders.new_table({
-        results = refs,
-        entry_maker = function(r)
-          return {
-            value = r,
-            ordinal = r.name .. " " .. r.subject,
-            display = function()
-              return displayer({
-                { r.kind, "TelescopeResultsComment" },
-                {
-                  r.name,
-                  r.kind == "branch" and "TelescopeResultsIdentifier" or "TelescopeResultsConstant",
-                },
-                { r.sha, "TelescopeResultsNumber" },
-                { r.date, "TelescopeResultsComment" },
-                r.subject,
-              })
-            end,
-          }
-        end,
-      }),
+      finder = finders.new_table({ results = refs, entry_maker = ref_entry(displayer) }),
       sorter = conf.generic_sorter(opts),
       previewer = command_previewer(repo, "HEAD...ref", function(e)
         return {
@@ -291,68 +342,10 @@ function M.refs(opts)
         }
       end),
       attach_mappings = function(prompt_bufnr, map)
-        actions.select_default:replace(function()
-          local r = selected(prompt_bufnr)
-          if not r then
-            return
-          end
-          if opts.on_select then
-            return opts.on_select(r)
-          end
-          if r.kind == "remote" then
-            local localname = r.name:gsub("^[^/]+/", "")
-            if repo:rev_parse("refs/heads/" .. localname) then
-              git(repo, { "checkout", localname })
-            else
-              git(repo, { "checkout", "--track", r.name })
-            end
-          else
-            git(repo, { "checkout", r.name })
-          end
-        end)
-        map_actions(map, {
-          {
-            "<M-m>",
-            function()
-              local r = selected(prompt_bufnr)
-              if r then
-                git(repo, { "merge", r.name })
-              end
-            end,
-          },
-          {
-            "<M-r>",
-            function()
-              local r = selected(prompt_bufnr)
-              if r then
-                git(repo, { "rebase", r.name })
-              end
-            end,
-          },
-          {
-            "<M-d>",
-            function()
-              local r = selected(prompt_bufnr)
-              if not r then
-                return
-              end
-              local files = repo:lines({ "diff", "--name-only", r.ref, "--" }) or {}
-              local items = {}
-              for _, f in ipairs(files) do
-                table.insert(
-                  items,
-                  { filename = repo:abs(f), lnum = 1, text = "changed vs " .. r.name }
-                )
-              end
-              vim.fn.setqflist(
-                {},
-                " ",
-                { title = "git diff --name-only " .. r.name, items = items }
-              )
-              vim.cmd("copen")
-            end,
-          },
-        })
+        actions.select_default:replace(on_selected(prompt_bufnr, function(r)
+          refs_checkout(repo, opts, r)
+        end))
+        map_actions(map, refs_mappings(repo, prompt_bufnr))
         return true
       end,
     })

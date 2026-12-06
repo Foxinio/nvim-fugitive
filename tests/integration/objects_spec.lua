@@ -374,3 +374,57 @@ describe(":GMove / :GRename / :GRemove / :GDelete", function()
     assert.truthy(log[1].msg:match("add ! to force"))
   end)
 end)
+
+describe(":Gdiffsplit, other sides", function()
+  local log, restore
+  before_each(function()
+    H.reset_ui()
+    log, restore = H.capture_notify()
+  end)
+  after_each(function()
+    restore()
+  end)
+
+  local function other_window(wt)
+    return vim.tbl_filter(function(w)
+      return w ~= wt
+    end, vim.api.nvim_tabpage_list_wins(0))[1]
+  end
+
+  it("from the index diffs against the work tree", function()
+    local repo = H.repo({ files = { ["f"] = "1\n" } })
+    repo:write("f", "2\n")
+    vim.cmd("edit " .. vim.fn.fnameescape(object.format(repo.root .. "/.git", "0", "f")))
+    local idx = vim.api.nvim_get_current_win()
+    vim.cmd("Gdiffsplit")
+    assert.equals(
+      vim.uv.fs_realpath(repo:path("f")),
+      vim.uv.fs_realpath(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(other_window(idx))))
+    )
+  end)
+
+  it("reports a revision that does not exist and opens nothing", function()
+    local repo = H.repo({ files = { ["f"] = "1\n" } })
+    vim.cmd("edit " .. repo:path("f"))
+    vim.cmd("Gdiffsplit nosuchrev")
+    assert.equals(1, #vim.api.nvim_tabpage_list_wins(0))
+    assert.truthy(log[#log] and log[#log].msg:match("nosuchrev"), vim.inspect(log))
+  end)
+
+  it("on a conflicted file without ! diffs against the merge base and says so", function()
+    local repo = H.repo({ files = { ["c"] = "base\n" } })
+    repo:git("checkout", "-q", "-b", "topic")
+    repo:commit("topic", { ["c"] = "theirs\n" })
+    repo:git("checkout", "-q", "main")
+    repo:commit("main", { ["c"] = "ours\n" })
+    repo:git("merge", "topic", { allow_fail = true })
+    vim.cmd("edit " .. repo:path("c"))
+    local wt = vim.api.nvim_get_current_win()
+    vim.cmd("Gdiffsplit")
+    assert.equals(
+      object.format(repo.root .. "/.git", "1", "c"),
+      vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(other_window(wt)))
+    )
+    assert.equals("Use :Gdiffsplit! for 3 way diff", log[#log].msg)
+  end)
+end)

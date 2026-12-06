@@ -216,9 +216,8 @@ local function config_line(cfg, key)
   return string.format("%s = %s (%s)", key, last.value, last.origin)
 end
 
-local function gitconfig(repo)
-  h.start("Git configuration" .. (repo and "" or " (global)"))
-  local cfg = git_config(repo)
+---user.name and user.email, which commits need.
+local function check_identity(cfg)
   for _, key in ipairs({ "user.name", "user.email" }) do
     local line = config_line(cfg, key)
     if line then
@@ -227,6 +226,11 @@ local function gitconfig(repo)
       h.warn(key .. " is not set", "Commits fail without it: git config --global " .. key .. " ...")
     end
   end
+end
+
+---The configured editors, which fugitive replaces, and commit signing,
+---which needs a pinentry that works without a terminal.
+local function check_editor(cfg)
   local editors = {}
   for _, key in ipairs({ "core.editor", "sequence.editor" }) do
     table.insert(editors, config_line(cfg, key))
@@ -248,35 +252,38 @@ local function gitconfig(repo)
         .. "\nsigning needs a pinentry that works without a terminal (e.g. pinentry-gnome3/mac)"
     )
   end
-  local behaviour = {}
-  for _, key in ipairs({
-    "pull.rebase",
-    "push.default",
-    "push.autoSetupRemote",
-    "merge.conflictStyle",
-  }) do
-    table.insert(behaviour, config_line(cfg, key))
+end
+
+---The keys `keys` that are set, as one info line each, followed by `note`.
+local function info_lines(cfg, keys, note)
+  local lines = {}
+  for _, key in ipairs(keys) do
+    table.insert(lines, config_line(cfg, key))
   end
-  if #behaviour > 0 then
-    h.info(table.concat(behaviour, "\n"))
+  if #lines > 0 then
+    h.info(table.concat(lines, "\n") .. (note or ""))
   end
+end
+
+---Behaviour fugitive follows, and output settings it does not use.
+local function check_output(cfg)
+  info_lines(cfg, { "pull.rebase", "push.default", "push.autoSetupRemote", "merge.conflictStyle" })
   for _, key in ipairs({ "core.pager", "diff.external" }) do
     local line = config_line(cfg, key)
     if line then
       h.info(line .. ": not used; fugitive shows output itself")
     end
   end
-  local colours = {}
-  for _, key in ipairs({ "color.ui", "color.pager" }) do
-    table.insert(colours, config_line(cfg, key))
-  end
-  if #colours > 0 then
-    h.info(
-      table.concat(colours, "\n")
-        .. "\ncolours in the float need term-color-parser.nvim: :help fugitive-colours"
-    )
-  end
+  info_lines(
+    cfg,
+    { "color.ui", "color.pager" },
+    "\ncolours in the float need term-color-parser.nvim: :help fugitive-colours"
+  )
+end
 
+---The git aliases, warning about any named like a built-in command (git
+---ignores those, and so does fugitive).
+local function check_aliases(cfg)
   local aliases = {}
   for key, e in pairs(cfg) do
     local name = key:match("^alias%.(.+)$")
@@ -286,29 +293,38 @@ local function gitconfig(repo)
   end
   local names = vim.tbl_keys(aliases)
   table.sort(names)
-  if #names > 0 then
-    h.info(#names .. " git aliases (fugitive routes each like the command it runs)")
-    local builtins = {}
-    for _, b in
-      ipairs(vim.split(git({ "--list-cmds=builtins" }).stdout or "", "\n", { trimempty = true }))
-    do
-      builtins[b] = true
-    end
-    for _, name in ipairs(names) do
-      if builtins[name] then
-        h.warn(
-          string.format(
-            "alias.%s = %s (%s) is ignored",
-            name,
-            aliases[name].value,
-            aliases[name].origin
-          ),
-          "git ignores an alias named like a built-in command, and so does fugitive. Use git's\n"
-            .. "own config keys, another alias name, or fugitive's `args`: :help fugitive-args"
-        )
-      end
+  if #names == 0 then
+    return
+  end
+  h.info(#names .. " git aliases (fugitive routes each like the command it runs)")
+  local builtins = {}
+  local listed = git({ "--list-cmds=builtins" }).stdout or ""
+  for _, b in ipairs(vim.split(listed, "\n", { trimempty = true })) do
+    builtins[b] = true
+  end
+  for _, name in ipairs(names) do
+    if builtins[name] then
+      h.warn(
+        string.format(
+          "alias.%s = %s (%s) is ignored",
+          name,
+          aliases[name].value,
+          aliases[name].origin
+        ),
+        "git ignores an alias named like a built-in command, and so does fugitive. Use git's\n"
+          .. "own config keys, another alias name, or fugitive's `args`: :help fugitive-args"
+      )
     end
   end
+end
+
+local function gitconfig(repo)
+  h.start("Git configuration" .. (repo and "" or " (global)"))
+  local cfg = git_config(repo)
+  check_identity(cfg)
+  check_editor(cfg)
+  check_output(cfg)
+  check_aliases(cfg)
 end
 
 local function installed(module)
