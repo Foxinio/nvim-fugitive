@@ -22,10 +22,9 @@ local function new_dir(path)
   return { path = path, files = {}, dirs = {}, count = 0 }
 end
 
----@param entries fugitive.StatusEntry[]
----@param opts {compact: boolean}
----@return fugitive.TreeNode[]
-function M.build(entries, opts)
+---The directory tree of `entries`: each directory with its files and
+---subdirectories, and how many entries it holds.
+local function grow(entries)
   local root = new_dir("")
   for _, e in ipairs(entries) do
     -- an untracked directory git reports as "dir/" is a leaf like a file
@@ -43,70 +42,81 @@ function M.build(entries, opts)
     end
     table.insert(node.files, { key = e.path:sub(#node.path + 1), entry = e })
   end
+  return root
+end
 
-  local function under(dir)
-    return vim.tbl_filter(function(e)
-      return e.path:sub(1, #dir) == dir
-    end, entries)
+local function only_file(dir)
+  while #dir.files == 0 do
+    local _, child = next(dir.dirs)
+    dir = child
   end
-  local function only_file(dir)
-    while #dir.files == 0 do
-      local _, child = next(dir.dirs)
-      dir = child
-    end
-    return dir.files[1].entry
-  end
+  return dir.files[1].entry
+end
 
-  local out = {}
-  local function emit(dir, depth, base)
-    -- files and directories in git's order: a directory sorts as "name/"
-    local children = {}
-    for _, f in ipairs(dir.files) do
-      table.insert(children, { key = f.key, entry = f.entry })
-    end
-    for name, d in pairs(dir.dirs) do
-      table.insert(children, { key = name .. "/", dir = d })
-    end
-    table.sort(children, function(a, b)
-      return a.key < b.key
-    end)
-    for _, c in ipairs(children) do
-      if c.entry then
-        table.insert(out, {
-          type = "file",
-          depth = depth,
-          base = base,
-          name = c.entry.path:sub(#base + 1),
-          entry = c.entry,
-        })
-      elseif opts.compact and c.dir.count == 1 then
-        local e = only_file(c.dir)
-        table.insert(
-          out,
-          { type = "file", depth = depth, base = base, name = e.path:sub(#base + 1), entry = e }
-        )
-      else
-        local d = c.dir
-        if opts.compact then
-          while #d.files == 0 and vim.tbl_count(d.dirs) == 1 do
-            local _, child = next(d.dirs)
-            d = child
-          end
+---Files and directories in git's order: a directory sorts as "name/".
+local function children_of(dir)
+  local children = {}
+  for _, f in ipairs(dir.files) do
+    table.insert(children, { key = f.key, entry = f.entry })
+  end
+  for name, d in pairs(dir.dirs) do
+    table.insert(children, { key = name .. "/", dir = d })
+  end
+  table.sort(children, function(a, b)
+    return a.key < b.key
+  end)
+  return children
+end
+
+---The lines of `dir`'s children at `depth`, directories followed by theirs;
+---compact: a directory with one entry is that entry, and a chain of
+---directories with one subdirectory each is one line.
+local function emit(ctx, dir, depth, base)
+  for _, c in ipairs(children_of(dir)) do
+    if c.entry then
+      table.insert(ctx.out, {
+        type = "file",
+        depth = depth,
+        base = base,
+        name = c.entry.path:sub(#base + 1),
+        entry = c.entry,
+      })
+    elseif ctx.opts.compact and c.dir.count == 1 then
+      local e = only_file(c.dir)
+      table.insert(
+        ctx.out,
+        { type = "file", depth = depth, base = base, name = e.path:sub(#base + 1), entry = e }
+      )
+    else
+      local d = c.dir
+      if ctx.opts.compact then
+        while #d.files == 0 and vim.tbl_count(d.dirs) == 1 do
+          local _, child = next(d.dirs)
+          d = child
         end
-        table.insert(out, {
-          type = "dir",
-          depth = depth,
-          base = base,
-          name = d.path:sub(#base + 1),
-          dir = d.path,
-          entries = under(d.path),
-        })
-        emit(d, depth + 1, d.path)
       end
+      table.insert(ctx.out, {
+        type = "dir",
+        depth = depth,
+        base = base,
+        name = d.path:sub(#base + 1),
+        dir = d.path,
+        entries = vim.tbl_filter(function(e)
+          return e.path:sub(1, #d.path) == d.path
+        end, ctx.entries),
+      })
+      emit(ctx, d, depth + 1, d.path)
     end
   end
-  emit(root, 0, "")
-  return out
+end
+
+---@param entries fugitive.StatusEntry[]
+---@param opts {compact: boolean}
+---@return fugitive.TreeNode[]
+function M.build(entries, opts)
+  local ctx = { out = {}, opts = opts, entries = entries }
+  emit(ctx, grow(entries), 0, "")
+  return ctx.out
 end
 
 ---`target` relative to the directory `base` ("" for the top), with `../`

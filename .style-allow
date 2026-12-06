@@ -3,3 +3,5 @@
 # lives in the PR that added the entry, not here.
 # action registry: data file (the action table), reason in PR 2
 lua/nvim-fugitive/buffers/summary/actions/registry.lua
+# unified diff parser: one state machine, reason in PR 9
+lua/nvim-fugitive/git/diff.lua:M.parse
