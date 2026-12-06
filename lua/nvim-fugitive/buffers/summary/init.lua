@@ -27,8 +27,6 @@ local M = {}
 ---@type table<integer, fugitive.SummaryState>
 M._state = {}
 
-local ns = vim.api.nvim_create_namespace("fugitive_summary")
-
 ---@param buf? integer
 ---@return fugitive.SummaryState?
 function M.state(buf)
@@ -134,7 +132,7 @@ local function apply(buf, st, snap)
     vim.bo[buf].readonly = true
     vim.bo[buf].modified = false
   end
-  M.highlight(buf, info)
+  require("nvim-fugitive.buffers.summary.highlight").apply(buf, info)
   -- after staging/unstaging files (or the hunks emptying them): on to the
   -- next file of the section they left, once this render shows them gone
   local moved_to
@@ -167,189 +165,6 @@ local function apply(buf, st, snap)
     "User",
     { pattern = "FugitiveSummaryRendered", modeline = false, data = { buf = buf } }
   )
-end
-
----Colours of `status.color`, by status letter; each is a
----highlight group the user (or a colorscheme) can override.
-M.status_groups = {
-  M = "FugitiveStatusModified",
-  A = "FugitiveStatusAdded",
-  D = "FugitiveStatusDeleted",
-  R = "FugitiveStatusRenamed",
-  C = "FugitiveStatusRenamed",
-  ["?"] = "FugitiveStatusUntracked",
-  U = "FugitiveStatusUnmerged",
-  T = "FugitiveStatusTypechange",
-}
----Define the summary's highlight groups. The status colours come from the
----colorscheme (buffers/summary/colors.lua) and follow it; the others are
----links, with `default` so a colorscheme's or the user's own definition wins.
-function M.define_highlights()
-  require("nvim-fugitive.buffers.summary.colors").setup()
-  vim.api.nvim_set_hl(0, "FugitiveDirectory", { link = "Directory", default = true })
-  vim.api.nvim_set_hl(0, "FugitiveFoldMarker", { link = "Special", default = true })
-end
-
----The colour group of a file line in the colour style.
----@param i fugitive.LineInfo
----@return string?
-function M.status_group(i)
-  if i.section == "Unmerged" then
-    return "FugitiveStatusUnmerged"
-  end
-  return M.status_groups[i.entry.status]
-end
-
----The hint text of each section, "(s: stage) (X: discard) …", with the keys
----`maps.summary` binds to the actions (the shortest when several do);
----actions without a key are left out.
----@return table<string, string>
-function M.hint_keys()
-  local cfg = require("nvim-fugitive.config").get()
-  local out = {}
-  if not cfg.summary.hints then
-    return out
-  end
-  local key_of = {}
-  for lhs, action in pairs(cfg.maps.summary or {}) do
-    if type(action) == "string" then
-      local cur = key_of[action]
-      if not cur or #lhs < #cur or (#lhs == #cur and lhs < cur) then
-        key_of[action] = lhs
-      end
-    end
-  end
-  -- section -> { position, text } from every action's hints
-  local by_section = {}
-  local function add(section, pos, action, word, count)
-    if key_of[action] then
-      by_section[section] = by_section[section] or {}
-      local text = string.format("(%s%s: %s)", count or "", key_of[action], word)
-      table.insert(by_section[section], { pos = pos, text = text })
-    end
-  end
-  local registry = require("nvim-fugitive.buffers.summary.actions.registry")
-  for k, e in ipairs(registry.list) do
-    for section, h in pairs(e.hint or {}) do
-      add(section, h[2], e.name, h[1])
-    end
-    -- per-section actions follow the general ones, in declaration order
-    for section, s in pairs(e.on or {}) do
-      if s.hint ~= false then
-        if key_of[e.name] then
-          add(section, 100 + k, e.name, s.word)
-        elseif s.fallback then
-          add(section, 100 + k, s.fallback[1], s.word, s.fallback.count)
-        end
-      end
-    end
-  end
-  for section, parts in pairs(by_section) do
-    table.sort(parts, function(x, y)
-      return x.pos < y.pos
-    end)
-    out[section] = table.concat(
-      vim.tbl_map(function(p)
-        return p.text
-      end, parts),
-      " "
-    )
-  end
-  return out
-end
-
----Scroll the summary's windows that show its first line so the title above
----it is visible: Neovim draws virtual lines above line 1 only with topfill.
----@param buf integer
-function M.show_title(buf)
-  for _, win in ipairs(vim.fn.win_findbuf(buf)) do
-    vim.api.nvim_win_call(win, function()
-      local view = vim.fn.winsaveview()
-      if view.topline == 1 and (view.topfill or 0) == 0 then
-        view.topfill = 1
-        vim.fn.winrestview(view)
-      end
-    end)
-  end
-end
-
----Extmark highlights for sigils and diff lines (the syntax file covers the
----rest; extmarks are robust against text that looks like a header).
-function M.highlight(buf, info)
-  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-  M.define_highlights()
-  local cfg = require("nvim-fugitive.config").get().summary
-  local color = cfg.status.color
-  local function mark(lnum, col, end_col, group)
-    pcall(vim.api.nvim_buf_set_extmark, buf, ns, lnum - 1, col, {
-      end_col = end_col,
-      hl_group = group,
-      priority = 150,
-    })
-  end
-  -- the title, on a virtual line above the first: the cursor never lands on it
-  vim.api.nvim_buf_set_extmark(buf, ns, 0, 0, {
-    virt_lines = { { { "(nvim-fugitive)", "Comment" } } },
-    virt_lines_above = true,
-  })
-  M.show_title(buf)
-  local keys = M.hint_keys()
-  for lnum, i in ipairs(info) do
-    local group
-    if i.kind == "diffline" then
-      local line = vim.api.nvim_buf_get_lines(buf, lnum - 1, lnum, false)[1] or ""
-      local c = line:sub(1, 1)
-      group = c == "+" and "DiffAdded" or c == "-" and "DiffRemoved" or nil
-    elseif i.kind == "hunk" then
-      group = "DiffLine"
-    elseif i.kind == "diffmeta" then
-      group = "DiffFile"
-    end
-    if group then
-      pcall(
-        vim.api.nvim_buf_set_extmark,
-        buf,
-        ns,
-        lnum - 1,
-        0,
-        { line_hl_group = group, priority = 100 }
-      )
-    end
-    if i.kind == "dir" then
-      mark(lnum, i.marker_col, i.name_col - 1, "FugitiveFoldMarker")
-      mark(lnum, i.name_col, i.name_end, "FugitiveDirectory")
-      if i.collapsed then
-        local line = vim.api.nvim_buf_get_lines(buf, lnum - 1, lnum, false)[1] or ""
-        mark(lnum, i.name_end, #line, "Comment")
-      end
-    elseif i.kind == "file" and color.enabled and i.name_col then
-      local g = M.status_group(i)
-      if g then
-        -- from the name (or the line's start) to the name's end, or through
-        -- the end of the line to the window's edge
-        local col = color.from == "line" and 0 or i.name_col
-        local span = { hl_group = g, priority = 150 }
-        if color.to == "name" then
-          span.end_col = i.name_end
-        else
-          span.end_row, span.end_col, span.hl_eol = lnum, 0, true
-        end
-        pcall(vim.api.nvim_buf_set_extmark, buf, ns, lnum - 1, col, span)
-      end
-    end
-    if i.kind == "section" and keys[i.section] then
-      pcall(vim.api.nvim_buf_set_extmark, buf, ns, lnum - 1, 0, {
-        virt_text = { { keys[i.section], "Comment" } },
-        virt_text_pos = "eol",
-      })
-    end
-    if i.note then
-      pcall(vim.api.nvim_buf_set_extmark, buf, ns, lnum - 1, 0, {
-        virt_text = { { "(" .. i.note .. ")", "Comment" } },
-        virt_text_pos = "eol",
-      })
-    end
-  end
 end
 
 ---Synchronous (re)load; used by BufReadCmd and `R`.
@@ -546,7 +361,7 @@ function M.setup_buffer(buf, repo)
     buffer = buf,
     callback = function()
       M.setup_window(vim.api.nvim_get_current_win())
-      M.show_title(buf)
+      require("nvim-fugitive.buffers.summary.highlight").show_title(buf)
     end,
   })
   vim.api.nvim_create_autocmd("BufWipeout", {
