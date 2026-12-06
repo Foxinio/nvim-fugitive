@@ -178,9 +178,16 @@ describe("summary maps (M2 and extras)", function()
         and H.find_line("^Rebasing main", vim.fn.bufnr("fugitive://" .. clone.root .. "/.git//"))
           ~= nil
     end, "rebase stopped", 10000)
+    -- the rebase that stopped may still be exiting: abort only once it has
+    H.wait(function()
+      local e = output.get(1)
+      return e and not e.running
+    end, "rebase exited", 10000)
     vim.cmd("buffer fugitive://" .. clone.root .. "/.git//")
     run_and_wait("ra")
-    assert.equals(head, clone:rev("HEAD"))
+    H.wait(function()
+      return clone:rev("HEAD") == head
+    end, "aborted to " .. head, 10000)
     local _ = repo
   end)
 
