@@ -225,10 +225,17 @@ describe("config key presets", function()
       conflict = require("nvim-fugitive.conflict").actions(buf),
       pager = { close = true, cancel = true },
     }
-    -- object actions are put together per object type in reader.lua
-    local f = assert(io.open("lua/nvim-fugitive/buffers/reader.lua"))
-    local reader = f:read("*a")
-    f:close()
+    -- object actions: declared in reader/navigate.lua, put together per
+    -- object type in reader.lua
+    local reader = ""
+    for _, path in ipairs({
+      "lua/nvim-fugitive/buffers/reader.lua",
+      "lua/nvim-fugitive/buffers/reader/navigate.lua",
+    }) do
+      local f = assert(io.open(path))
+      reader = reader .. f:read("*a")
+      f:close()
+    end
     for buftype, maps in pairs(config.presets.upstream) do
       for lhs, action in pairs(maps) do
         if type(action) == "string" then

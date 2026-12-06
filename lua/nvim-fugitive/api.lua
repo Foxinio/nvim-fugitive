@@ -330,7 +330,7 @@ function M.cfile()
   if not repo then
     return nil
   end
-  return require("nvim-fugitive.buffers.reader").target_under_cursor(buf, repo)
+  return require("nvim-fugitive.buffers.reader.navigate").target_under_cursor(buf, repo)
 end
 
 return M
