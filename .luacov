@@ -1,0 +1,30 @@
+-- luacov settings for `make coverage` (tests/minimal_init.lua loads luacov
+-- when FUGITIVE_COVERAGE=1). Paths are relative to the repository root.
+-- stats name files by absolute path: name the untested ones the same way
+local root = debug.getinfo(1, "S").source:sub(2):match("^(.*)/[^/]*$") or "."
+if root:sub(1, 1) ~= "/" then -- loaded by a relative path
+  root = (os.getenv("PWD") or ".") .. (root == "." and "" or "/" .. root:gsub("^%./", ""))
+end
+
+-- match only this checkout, not Neovim's runtime (which has plugin/ and ftplugin/)
+local here = "^" .. root:gsub("%p", "%%%0") .. "/"
+
+return {
+  statsfile = ".tests/coverage/luacov.stats.out",
+  reportfile = ".tests/coverage/luacov.report.out",
+  -- the plugin only: not the tests, the test deps or Neovim's runtime
+  include = {
+    here .. "lua/nvim%-fugitive/",
+    here .. "plugin/",
+    here .. "ftplugin/",
+    "^lua/nvim%-fugitive/",
+    "^plugin/",
+    "^ftplugin/",
+  },
+  exclude = { "tests/", "%.deps/" },
+  -- list files no test loads at all, with 0%
+  includeuntestedfiles = { root .. "/lua/nvim-fugitive", root .. "/plugin", root .. "/ftplugin" },
+  -- save every few thousand hits too, not only on exit
+  savestepsize = 10000,
+  runreport = false,
+}

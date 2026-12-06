@@ -7,10 +7,12 @@ TELESCOPE := $(DEPS)/telescope.nvim
 COLORS    := $(DEPS)/term-color-parser.nvim
 # optional: gitsigns attaching to fugitive:// buffers; pending without it
 GITSIGNS  := $(DEPS)/gitsigns.nvim
+# `make coverage` only
+LUACOV    := $(DEPS)/luacov
 INIT    := tests/minimal_init.lua
 BUSTED   = $(NVIM) --headless --noplugin -u $(INIT) -c "PlenaryBustedDirectory $(1) {minimal_init = '$(INIT)', sequential = true, timeout = 60000}"
 
-.PHONY: test unit integration parity lint format deps clean
+.PHONY: test unit integration parity coverage lint format deps clean
 
 test: unit integration
 
@@ -26,9 +28,25 @@ UPSTREAM ?= ../vim-fugitive
 parity: deps
 	UPSTREAM=$(abspath $(UPSTREAM)) FIXTURES=$(abspath tests/fixtures) $(call BUSTED,tests/parity)
 
+# Line coverage of the plugin by unit, integration and (when UPSTREAM is a
+# checkout) parity tests, with luacov; fails below the floor in .coverage-min.
+# Report: .tests/coverage/luacov.report.out
+# COVERAGE_BASE=origin/main also writes the PR comment (coverage of changes).
+coverage: deps $(LUACOV)
+	rm -rf .tests/coverage && mkdir -p .tests/coverage
+	FUGITIVE_COVERAGE=1 $(call BUSTED,tests/unit)
+	FUGITIVE_COVERAGE=1 $(call BUSTED,tests/integration)
+	@if [ -d "$(UPSTREAM)" ]; then \
+		FUGITIVE_COVERAGE=1 UPSTREAM=$(abspath $(UPSTREAM)) FIXTURES=$(abspath tests/fixtures) $(call BUSTED,tests/parity); \
+	else echo "coverage: no $(UPSTREAM), parity tests not counted"; fi
+	COVERAGE_BASE=$(COVERAGE_BASE) $(NVIM) -l scripts/coverage.lua
+
+$(LUACOV):
+	git clone --depth 1 https://github.com/lunarmodules/luacov $(LUACOV)
+
 lint:
-	stylua --check lua plugin tests
-	selene lua plugin
+	stylua --check lua plugin tests scripts
+	selene lua plugin scripts
 	@mkdir -p .tests
 	# lua-language-server exits 0 even when it finds problems: check its report
 	VIMRUNTIME=$$($(NVIM) --headless --clean -c 'lua io.stdout:write(vim.env.VIMRUNTIME)' -c 'qa!') \
@@ -37,7 +55,7 @@ lint:
 	@grep -q "no problems found" .tests/luals.out
 
 format:
-	stylua lua plugin tests
+	stylua lua plugin tests scripts
 
 deps: $(PLENARY) $(TELESCOPE) $(COLORS) $(GITSIGNS)
 

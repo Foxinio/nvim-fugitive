@@ -58,6 +58,50 @@ jobs:
           version: stable
       - run: make parity UPSTREAM=upstream
 
+  coverage:
+    name: coverage (floor in .coverage-min)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # the coverage comment
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the PR's base, for coverage of the changes
+      - uses: actions/checkout@v5
+        with:
+          repository: tpope/vim-fugitive
+          path: upstream
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: stable
+      # posts the per-file table to the job summary; fails below the floor
+      - run: make coverage UPSTREAM=upstream COVERAGE_BASE=${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+      # one comment per PR, edited on every push; a fork's token can't write
+      - name: comment on the PR
+        if: >-
+          always() && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          hashFiles('.tests/coverage/comment.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" \
+            --jq '[.[] | select(.body | startswith("<!-- nvim-fugitive-coverage -->"))][0].id // empty')
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@.tests/coverage/comment.md >/dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@.tests/coverage/comment.md >/dev/null
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report
+          path: .tests/coverage/luacov.report.out
+          if-no-files-found: ignore
+
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -66,13 +110,13 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           version: 2.0.2
-          args: --check lua plugin tests
+          args: --check lua plugin tests scripts
       # selene-action's repository is gone: use selene's own release
       - name: selene
         run: |
           curl -fsSL --retry 5 --retry-all-errors -o /tmp/selene.zip https://github.com/Kampfkarren/selene/releases/download/0.29.0/selene-0.29.0-linux.zip
           unzip -q /tmp/selene.zip -d /tmp/selene && chmod +x /tmp/selene/selene
-          /tmp/selene/selene lua plugin
+          /tmp/selene/selene lua plugin scripts
       - uses: rhysd/action-setup-vim@v1
         with:
           neovim: true
