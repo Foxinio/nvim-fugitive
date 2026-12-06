@@ -59,7 +59,7 @@ describe("summary title and hints", function()
 
   it("covers every section, counts included", function()
     config.set({})
-    local k = summary.hint_keys()
+    local k = require("nvim-fugitive.buffers.summary.highlight").hint_keys()
     assert.equals(
       "(dv: 3-way diff) (s: resolved) (co: ours) (ct: theirs) (cb: both) (c0: neither)",
       k.Unmerged

@@ -266,7 +266,7 @@ describe("config key presets", function()
     config.presets.upstream.summary.X = nil
     config.presets.upstream.summary.Q = "discard"
     config.set({ maps = { preset = "upstream" } })
-    local ok, k = pcall(require("nvim-fugitive.buffers.summary").hint_keys)
+    local ok, k = pcall(require("nvim-fugitive.buffers.summary.highlight").hint_keys)
     config.presets.upstream.summary.Q = nil
     config.presets.upstream.summary.X = saved
     config.set({})

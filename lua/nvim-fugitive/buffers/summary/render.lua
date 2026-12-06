@@ -128,36 +128,44 @@ function M.link_items(info)
   end
 end
 
----@param snap fugitive.Snapshot
----@param open fugitive.FoldState what is open (buffers/summary/fold.lua)
----@param opts? fugitive.RenderOpts
----@return string[] lines, fugitive.LineInfo[] info
-function M.render(snap, open, opts)
-  opts = opts or {}
-  local letters = opts.letters
-  local full = opts.paths == "full"
-  local lines, info = {}, {}
-  local current -- id of the section being rendered
-  local function add(text, i)
-    if i.section then
-      i.section_id = i.section_id or current
-    end
-    table.insert(lines, text)
-    table.insert(info, i)
-  end
+---The lines being built: the snapshot, what is open, the options, and the
+---text and info so far.
+---@class fugitive.RenderBuild
+---@field snap fugitive.Snapshot
+---@field open fugitive.FoldState
+---@field opts fugitive.RenderOpts
+---@field lines string[]
+---@field info fugitive.LineInfo[]
+---@field current? string id of the section being rendered
 
-  if snap.error then
-    add("Error: " .. snap.error, { kind = "header", key = "Error", value = snap.error })
-    M.link_items(info)
-    return lines, info
+---@param b fugitive.RenderBuild
+local function add(b, text, i)
+  if i.section then
+    i.section_id = i.section_id or b.current
   end
+  table.insert(b.lines, text)
+  table.insert(b.info, i)
+end
 
-  for _, h in ipairs(snap.headers) do
-    add(h.key .. ": " .. h.value, { kind = "header", key = h.key, value = h.value })
+local function section(b, name, label, n, suffix, id)
+  add(b, "", { kind = "blank" })
+  b.current = id or name
+  add(
+    b,
+    string.format("%s (%d%s)", label, n, suffix or ""),
+    { kind = "section", section = name, label = label }
+  )
+end
+
+---The header lines and the note of the last discard.
+local function headers(b)
+  for _, h in ipairs(b.snap.headers) do
+    add(b, h.key .. ": " .. h.value, { kind = "header", key = h.key, value = h.value })
   end
-  if snap.discarded then
-    local d = snap.discarded --[[@as fugitive.DiscardEntry]]
+  local d = b.snap.discarded --[[@as fugitive.DiscardEntry?]]
+  if d then
     add(
+      b,
       string.format(
         "Discarded: %s (%s) — u or g- restores",
         d.path,
@@ -166,268 +174,256 @@ function M.render(snap, open, opts)
       { kind = "discarded", entry = nil, value = d.path }
     )
   end
+end
 
-  local function section(name, label, n, suffix, id)
-    add("", { kind = "blank" })
-    current = id or name
-    add(
-      string.format("%s (%d%s)", label, n, suffix or ""),
-      { kind = "section", section = name, label = label }
+---A diff line's info: `base` (section, entry, file, parent, …) plus `extra`.
+local function diff_info(base, extra)
+  return vim.tbl_extend("error", base, extra)
+end
+
+---The meta lines and hunks of `f`; `skip` filters the header boilerplate,
+---`keep_empty` adds hunks without a header line (a revision's diff).
+local function add_file_diff(b, f, base, skip, keep_empty)
+  base = vim.tbl_extend("force", base, { file = f })
+  for _, h in ipairs(f.header) do
+    if not skip(h) then
+      add(b, h, diff_info(base, { kind = "diffmeta" }))
+    end
+  end
+  for hi, hunk in ipairs(f.hunks) do
+    if keep_empty or hunk.header ~= "" then
+      add(b, hunk.header, diff_info(base, { kind = "hunk", hunk_index = hi }))
+    end
+    for li, l in ipairs(hunk.lines) do
+      add(b, l, diff_info(base, { kind = "diffline", hunk_index = hi, line_index = li }))
+    end
+  end
+end
+
+local function boilerplate(h)
+  return h:match("^index ") or h:match("^%-%-%- ") or h:match("^%+%+%+ ")
+end
+
+---The inline diff of a file line, when it is open: meta lines (new file
+---mode, binary, rename, mode change) but not the diff/index/---/+++
+---boilerplate, then the hunks.
+local function add_diff(b, file)
+  local sec, entry = file.section, file.entry
+  local f = b.snap.diffs[sec] and b.snap.diffs[sec][entry.path]
+  if not fold.is_open(b.open, file.fold) or not f then
+    return
+  end
+  file.open = true
+  local base = { section = sec, entry = entry, depth = file.depth, parent = file }
+  add_file_diff(b, f, base, function(h)
+    return h:match("^diff ") or boilerplate(h)
+  end, false)
+end
+
+local function rebase_section(b, name, data)
+  if not (data and #data.entries > 0) then
+    return
+  end
+  section(b, name, data.label, #data.entries)
+  for _, e in ipairs(data.entries) do
+    add(b, e.status .. " " .. e.commit .. " " .. e.subject, {
+      kind = "rebase",
+      section = name,
+      commit = e.commit,
+      subject = e.subject,
+      value = e.status,
+    })
+  end
+end
+
+---A file line: the status letter (or, coloured, two blanks), the indent,
+---then its name; `name_col`/`name_end` mark the name for highlighting.
+local function add_file(b, name, e, depth, label, parent)
+  local opts = b.opts
+  -- the flat (upstream) list never indents
+  local indent = string.rep("  ", (opts.tree and opts.paths ~= "full") and depth or 0)
+  local prefix = (opts.letters and (e.status .. " ") or "  ") .. indent
+  local line = {
+    kind = "file",
+    section = name,
+    entry = e,
+    note = M.submodule_note(e),
+    depth = depth,
+    name_col = #prefix,
+    name_end = #prefix + #label,
+    fold = fold.node("file", name, e.path),
+    parent = parent,
+  }
+  add(b, prefix .. label, line)
+  add_diff(b, line)
+  return line
+end
+
+---An untracked directory expanded with `=`: its files, each its own entry.
+local function add_children(b, line)
+  local name, e = line.section, line.entry
+  local children = b.snap.untracked_children and b.snap.untracked_children[e.path]
+  if name ~= "Untracked" or not children then
+    return
+  end
+  line.open = true
+  local short = b.opts.tree and b.opts.paths ~= "full"
+  for _, c in ipairs(children) do
+    add_file(b, name, c, line.depth + 1, short and c.path:sub(#e.path + 1) or c.path, line)
+  end
+end
+
+---A directory line of the tree, folded or not.
+local function add_dir(b, name, node, label, parent)
+  local node_fold = fold.node("dir", name, node.dir)
+  local folded = not fold.is_open(b.open, node_fold)
+  local indent = string.rep("  ", node.depth)
+  local marker = folded and M.marker_closed or M.marker_open
+  local text = indent .. marker .. " " .. label
+  local line = {
+    kind = "dir",
+    section = name,
+    dir = node.dir,
+    depth = node.depth,
+    entries = node.entries,
+    collapsed = folded,
+    marker_col = #indent,
+    name_col = #indent + #marker + 1,
+    name_end = #text,
+    fold = node_fold,
+    parent = parent,
+  }
+  add(b, text .. (folded and string.format(" (%d)", #node.entries) or ""), line)
+  return line
+end
+
+---A section's files as a directory tree; a folded directory hides its lines.
+local function add_tree(b, name, list)
+  local hidden_below -- depth under a folded directory: its lines are skipped
+  local dir_at = {} -- the directory line last shown at each depth
+  for _, node in ipairs(tree.build(list, { compact = b.opts.compact ~= false })) do
+    if hidden_below and node.depth <= hidden_below then
+      hidden_below = nil
+    end
+    if not hidden_below then
+      local label = tree.label(node, b.opts.paths == "full" and "full" or "name")
+      local parent = node.depth > 0 and dir_at[node.depth - 1] or nil
+      if node.type == "dir" then
+        local line = add_dir(b, name, node, label, parent)
+        dir_at[node.depth] = line
+        hidden_below = line.collapsed and node.depth or nil
+      else
+        add_children(b, add_file(b, name, node.entry, node.depth, label, parent))
+      end
+    end
+  end
+end
+
+local function file_section(b, name, list)
+  if #list == 0 then
+    return
+  end
+  section(b, name, name, #list)
+  if b.opts.tree then
+    return add_tree(b, name, list)
+  end
+  for _, e in ipairs(list) do
+    local label = e.orig and (e.orig .. " -> " .. e.path) or e.path
+    add_children(b, add_file(b, name, e, 0, label))
+  end
+end
+
+local function uninitialized(b)
+  local list = b.snap.uninitialized
+  if list and #list > 0 then
+    section(b, "Uninitialized", "Uninitialized submodules", #list)
+    for _, p in ipairs(list) do
+      add(b, "- " .. p, { kind = "submodule", section = "Uninitialized", path = p })
+    end
+  end
+end
+
+---Read-only diff of a stash or commit expanded with `=`: its files with
+---their hunks, keyed by the revision (`ref`).
+local function add_rev_diff(b, sec, rev, files, parent)
+  local entry =
+    { path = rev, status = "", xy = "", sub = "N...", submodule = false, kind = "stash" }
+  for _, f in ipairs(files or {}) do
+    add_file_diff(
+      b,
+      f,
+      { section = sec, entry = entry, ref = rev, parent = parent },
+      boilerplate,
+      true
     )
   end
+end
 
-  ---The inline diff of a file line, when it is open.
-  local function add_diff(file)
-    local sec, entry, depth = file.section, file.entry, file.depth
-    local f = snap.diffs[sec] and snap.diffs[sec][entry.path]
-    if not fold.is_open(open, file.fold) or not f then
-      return
-    end
-    file.open = true
-    -- meta lines (new file mode, binary, rename, mode change) but not the
-    -- diff/index/---/+++ boilerplate, then the hunks
-    for _, h in ipairs(f.header) do
-      if
-        not (h:match("^diff ") or h:match("^index ") or h:match("^%-%-%- ") or h:match("^%+%+%+ "))
-      then
-        add(h, {
-          kind = "diffmeta",
-          section = sec,
-          entry = entry,
-          file = f,
-          depth = depth,
-          parent = file,
-        })
-      end
-    end
-    for hi, hunk in ipairs(f.hunks) do
-      if hunk.header ~= "" then
-        add(hunk.header, {
-          kind = "hunk",
-          section = sec,
-          entry = entry,
-          file = f,
-          hunk_index = hi,
-          depth = depth,
-          parent = file,
-        })
-      end
-      for li, l in ipairs(hunk.lines) do
-        add(l, {
-          kind = "diffline",
-          section = sec,
-          entry = entry,
-          file = f,
-          hunk_index = hi,
-          line_index = li,
-          depth = depth,
-          parent = file,
-        })
-      end
-    end
-  end
-
-  local function rebase_section(name, data)
-    if data and #data.entries > 0 then
-      section(name, data.label, #data.entries)
-      for _, e in ipairs(data.entries) do
-        add(e.status .. " " .. e.commit .. " " .. e.subject, {
-          kind = "rebase",
-          section = name,
-          commit = e.commit,
-          subject = e.subject,
-          value = e.status,
-        })
-      end
-    end
-  end
-  rebase_section("Rebasing", snap.rebasing)
-  rebase_section("Sequencing", snap.sequencing)
-  rebase_section("Bisecting", snap.bisecting)
-
-  local st = snap.status
-  ---A file line: the status letter (or, coloured, two blanks), the indent,
-  ---then its name; `name_col`/`name_end` mark the name for highlighting.
-  local function add_file(name, e, depth, label, parent)
-    -- the flat (upstream) list never indents
-    local indent = string.rep("  ", (opts.tree and not full) and depth or 0)
-    local prefix = (letters and (e.status .. " ") or "  ") .. indent
-    local line = {
-      kind = "file",
-      section = name,
-      entry = e,
-      note = M.submodule_note(e),
-      depth = depth,
-      name_col = #prefix,
-      name_end = #prefix + #label,
-      fold = fold.node("file", name, e.path),
-      parent = parent,
-    }
-    add(prefix .. label, line)
-    add_diff(line)
-    return line
-  end
-  local function flat_label(e)
-    return e.orig and (e.orig .. " -> " .. e.path) or e.path
-  end
-  ---An untracked directory expanded with `=`: its files, each its own entry.
-  local function add_children(line)
-    local name, e, depth = line.section, line.entry, line.depth
-    local children = snap.untracked_children and snap.untracked_children[e.path]
-    if name ~= "Untracked" or not children then
-      return
-    end
+---A commit or stash line, with its diff when it is expanded.
+local function add_revision(b, sec, line, text, diffs)
+  local rev = line.commit or line.ref
+  add(b, text, line)
+  if fold.is_open(b.open, line.fold) then
     line.open = true
-    for _, c in ipairs(children) do
-      local label = (opts.tree and not full) and c.path:sub(#e.path + 1) or c.path
-      add_file(name, c, depth + 1, label, line)
-    end
+    add_rev_diff(b, sec, rev, diffs and diffs[rev], line)
   end
-  local function file_section(name, list)
-    if #list == 0 then
-      return
-    end
-    section(name, name, #list)
-    if not opts.tree then
-      for _, e in ipairs(list) do
-        add_children(add_file(name, e, 0, flat_label(e)))
-      end
-      return
-    end
-    local hidden_below -- depth under a folded directory: its lines are skipped
-    local dir_at = {} -- the directory line last shown at each depth
-    for _, node in ipairs(tree.build(list, { compact = opts.compact ~= false })) do
-      if hidden_below and node.depth <= hidden_below then
-        hidden_below = nil
-      end
-      if not hidden_below then
-        local label = tree.label(node, full and "full" or "name")
-        local parent = node.depth > 0 and dir_at[node.depth - 1] or nil
-        if node.type == "dir" then
-          local node_fold = fold.node("dir", name, node.dir)
-          local folded = not fold.is_open(open, node_fold)
-          local indent = string.rep("  ", node.depth)
-          local marker = folded and M.marker_closed or M.marker_open
-          local text = indent .. marker .. " " .. label
-          local line = {
-            kind = "dir",
-            section = name,
-            dir = node.dir,
-            depth = node.depth,
-            entries = node.entries,
-            collapsed = folded,
-            marker_col = #indent,
-            name_col = #indent + #marker + 1,
-            name_end = #text,
-            fold = node_fold,
-            parent = parent,
-          }
-          add(text .. (folded and string.format(" (%d)", #node.entries) or ""), line)
-          dir_at[node.depth] = line
-          if folded then
-            hidden_below = node.depth
-          end
-        else
-          add_children(add_file(name, node.entry, node.depth, label, parent))
-        end
-      end
-    end
-  end
-  file_section("Unmerged", st.unmerged)
-  file_section("Untracked", st.untracked)
-  file_section("Unstaged", st.unstaged)
-  file_section("Staged", st.staged)
+end
 
-  if snap.uninitialized and #snap.uninitialized > 0 then
-    section("Uninitialized", "Uninitialized submodules", #snap.uninitialized)
-    for _, p in ipairs(snap.uninitialized) do
-      add("- " .. p, { kind = "submodule", section = "Uninitialized", path = p })
-    end
-  end
-
-  ---Read-only diff of a stash or commit expanded with `=`: its files with
-  ---their hunks, keyed by the revision (`ref`).
-  local function add_rev_diff(sec, rev, files, parent)
-    local entry =
-      { path = rev, status = "", xy = "", sub = "N...", submodule = false, kind = "stash" }
-    for _, f in ipairs(files or {}) do
-      for _, h in ipairs(f.header) do
-        if not (h:match("^index ") or h:match("^%-%-%- ") or h:match("^%+%+%+ ")) then
-          add(h, {
-            kind = "diffmeta",
-            section = sec,
-            entry = entry,
-            file = f,
-            ref = rev,
-            parent = parent,
-          })
-        end
-      end
-      for hi, hunk in ipairs(f.hunks) do
-        add(hunk.header, {
-          kind = "hunk",
-          section = sec,
-          entry = entry,
-          file = f,
-          hunk_index = hi,
-          ref = rev,
-          parent = parent,
-        })
-        for li, l in ipairs(hunk.lines) do
-          add(l, {
-            kind = "diffline",
-            section = sec,
-            entry = entry,
-            file = f,
-            hunk_index = hi,
-            line_index = li,
-            ref = rev,
-            parent = parent,
-          })
-        end
-      end
-    end
-  end
-
-  for _, log in ipairs(snap.logs) do
-    section(log.key, log.label, #log.entries, log.overflow and "+" or "", log.id)
+local function logs(b)
+  for _, log in ipairs(b.snap.logs) do
+    section(b, log.key, log.label, #log.entries, log.overflow and "+" or "", log.id)
     for _, e in ipairs(log.entries) do
-      local line = {
+      add_revision(b, log.key, {
         kind = "commit",
         section = log.key,
         commit = e.commit,
         subject = e.subject,
         label = log.label,
         fold = fold.node("commit", log.id, e.commit),
-      }
-      add(e.commit .. " " .. e.subject, line)
-      if fold.is_open(open, line.fold) then
-        line.open = true
-        add_rev_diff(log.key, e.commit, snap.commit_diffs and snap.commit_diffs[e.commit], line)
-      end
+      }, e.commit .. " " .. e.subject, b.snap.commit_diffs)
     end
   end
+end
 
-  if #snap.stashes > 0 then
-    section("Stash", "Stashes", #snap.stashes)
-    for _, s in ipairs(snap.stashes) do
-      local line = {
-        kind = "stash",
-        section = "Stash",
-        ref = s.ref,
-        subject = s.subject,
-        fold = fold.node("stash", "Stash", s.ref),
-      }
-      add(s.ref .. " " .. s.subject, line)
-      if fold.is_open(open, line.fold) then
-        line.open = true
-        add_rev_diff("Stash", s.ref, snap.stash_diffs and snap.stash_diffs[s.ref], line)
-      end
-    end
+local function stashes(b)
+  if #b.snap.stashes == 0 then
+    return
   end
+  section(b, "Stash", "Stashes", #b.snap.stashes)
+  for _, s in ipairs(b.snap.stashes) do
+    add_revision(b, "Stash", {
+      kind = "stash",
+      section = "Stash",
+      ref = s.ref,
+      subject = s.subject,
+      fold = fold.node("stash", "Stash", s.ref),
+    }, s.ref .. " " .. s.subject, b.snap.stash_diffs)
+  end
+end
 
-  M.link_items(info)
-  return lines, info
+---@param snap fugitive.Snapshot
+---@param open fugitive.FoldState what is open (buffers/summary/fold.lua)
+---@param opts? fugitive.RenderOpts
+---@return string[] lines, fugitive.LineInfo[] info
+function M.render(snap, open, opts)
+  ---@type fugitive.RenderBuild
+  local b = { snap = snap, open = open, opts = opts or {}, lines = {}, info = {} }
+  if snap.error then
+    add(b, "Error: " .. snap.error, { kind = "header", key = "Error", value = snap.error })
+  else
+    headers(b)
+    rebase_section(b, "Rebasing", snap.rebasing)
+    rebase_section(b, "Sequencing", snap.sequencing)
+    rebase_section(b, "Bisecting", snap.bisecting)
+    for _, name in ipairs({ "Unmerged", "Untracked", "Unstaged", "Staged" }) do
+      file_section(b, name, snap.status[name:lower()])
+    end
+    uninitialized(b)
+    logs(b)
+    stashes(b)
+  end
+  M.link_items(b.info)
+  return b.lines, b.info
 end
 
 return M

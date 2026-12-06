@@ -203,7 +203,7 @@ describe("summary section keys", function()
     assert.equals("branch_prompt", maps["cb<Space>"])
     assert.equals(
       "(dv: 3-way diff) (s: resolved) (2X: ours) (3X: theirs)",
-      summary.hint_keys().Unmerged
+      require("nvim-fugitive.buffers.summary.highlight").hint_keys().Unmerged
     )
   end)
 end)
