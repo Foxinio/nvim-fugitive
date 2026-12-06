@@ -9,6 +9,95 @@ local state = util.state
 
 local M = {}
 
+local function at_index(repo, path)
+  return object.format(repo.git_dir, "0", path)
+end
+
+local function at_head(repo, path)
+  local url = object.resolve(repo, "HEAD:" .. path)
+  return url
+end
+
+---A line of an expanded stash or commit: its file at that line (a removed
+---line: the parent's file).
+local function rev_line_target(repo, i)
+  local file = i.file --[[@as fugitive.FileDiff]]
+  local at
+  if i.kind ~= "diffmeta" then
+    local hunk = file.hunks[i.hunk_index]
+    local nums = i.kind == "diffline" and diff_mod.line_numbers(hunk)[i.line_index]
+      or { new = hunk.new_start }
+    at = nums.new or nums.old
+    if nums.new == nil and nums.old then
+      return {
+        target = object.resolve(repo, i.ref .. "^:" .. (file.old_path or file.path)),
+        lnum = at,
+      }
+    end
+  end
+  return { target = object.resolve(repo, i.ref .. ":" .. file.path), lnum = at }
+end
+
+---A file line: the side its section shows (a deletion: the side that has it).
+local function file_target(repo, i)
+  local e = i.entry --[[@as fugitive.StatusEntry]]
+  if e.submodule then
+    return { submodule = repo:abs(e.path) }
+  end
+  if i.section == "Staged" then
+    if e.status == "D" then
+      return { target = at_head(repo, e.path) }
+    end
+    return { target = at_index(repo, e.path) }
+  end
+  if i.section == "Unstaged" and e.status == "D" then
+    return { target = at_index(repo, e.path) }
+  end
+  return { target = repo:abs(e.path) }
+end
+
+---A combined (merge) hunk: the work tree file; a removed line goes to the
+---next line kept.
+local function combined_target(repo, i, hunk)
+  local at = hunk.new_start
+  if i.kind == "diffline" then
+    local nums = diff_mod.line_numbers(hunk)
+    for k = i.line_index, #nums do
+      if nums[k].new then
+        at = nums[k].new
+        break
+      end
+    end
+  end
+  return { target = repo:abs(i.entry.path), lnum = math.max(at, 1) }
+end
+
+---A hunk or diff line: the file at that line, on the side the line is on.
+local function hunk_target(repo, i)
+  local e = i.entry --[[@as fugitive.StatusEntry]]
+  local file = i.file --[[@as fugitive.FileDiff]]
+  local hunk = file.hunks[i.hunk_index]
+  if hunk.submodule then
+    return { target = repo:abs(e.path) }
+  end
+  if hunk.combined then
+    return combined_target(repo, i, hunk)
+  end
+  local nums = i.kind == "diffline" and diff_mod.line_numbers(hunk)[i.line_index]
+    or { new = hunk.new_start, old = hunk.old_start }
+  local minus = i.kind == "diffline" and nums.new == nil
+  if i.section == "Staged" then
+    if minus then
+      return { target = at_head(repo, file.old_path or e.path), lnum = nums.old }
+    end
+    return { target = at_index(repo, e.path), lnum = nums.new }
+  end
+  if minus then
+    return { target = at_index(repo, file.old_path or e.path), lnum = nums.old }
+  end
+  return { target = repo:abs(e.path), lnum = nums.new }
+end
+
 ---Target under the cursor: path/URL, line, and special handling.
 ---@return {target?: string, lnum?: integer, submodule?: string, err?: string}
 function M.target(buf, lnum)
@@ -18,81 +107,14 @@ function M.target(buf, lnum)
   if not i then
     return {}
   end
-  local function at_index(path)
-    return object.format(repo.git_dir, "0", path)
-  end
-  local function at_head(path)
-    local url = object.resolve(repo, "HEAD:" .. path)
-    return url
-  end
   if i.ref and i.file then
-    -- a line of an expanded stash or commit: its file at that line
-    local file = i.file --[[@as fugitive.FileDiff]]
-    local at
-    if i.kind ~= "diffmeta" then
-      local hunk = file.hunks[i.hunk_index]
-      local nums = i.kind == "diffline" and diff_mod.line_numbers(hunk)[i.line_index]
-        or { new = hunk.new_start }
-      at = nums.new or nums.old
-      if nums.new == nil and nums.old then
-        return {
-          target = object.resolve(repo, i.ref .. "^:" .. (file.old_path or file.path)),
-          lnum = at,
-        }
-      end
-    end
-    return { target = object.resolve(repo, i.ref .. ":" .. file.path), lnum = at }
+    return rev_line_target(repo, i)
   end
   if i.kind == "file" or i.kind == "diffmeta" then
-    local e = i.entry --[[@as fugitive.StatusEntry]]
-    if e.submodule then
-      return { submodule = repo:abs(e.path) }
-    end
-    if i.section == "Staged" then
-      if e.status == "D" then
-        return { target = at_head(e.path) }
-      end
-      return { target = at_index(e.path) }
-    end
-    if i.section == "Unstaged" and e.status == "D" then
-      return { target = at_index(e.path) }
-    end
-    return { target = repo:abs(e.path) }
+    return file_target(repo, i)
   end
   if i.kind == "hunk" or i.kind == "diffline" then
-    local e = i.entry --[[@as fugitive.StatusEntry]]
-    local file = i.file --[[@as fugitive.FileDiff]]
-    local hunk = file.hunks[i.hunk_index]
-    if hunk.submodule then
-      return { target = repo:abs(e.path) }
-    end
-    if hunk.combined then
-      -- the work tree file; a removed line goes to the next line kept
-      local at = hunk.new_start
-      if i.kind == "diffline" then
-        local nums = diff_mod.line_numbers(hunk)
-        for k = i.line_index, #nums do
-          if nums[k].new then
-            at = nums[k].new
-            break
-          end
-        end
-      end
-      return { target = repo:abs(e.path), lnum = math.max(at, 1) }
-    end
-    local nums = i.kind == "diffline" and diff_mod.line_numbers(hunk)[i.line_index]
-      or { new = hunk.new_start, old = hunk.old_start }
-    local minus = i.kind == "diffline" and nums.new == nil
-    if i.section == "Staged" then
-      if minus then
-        return { target = at_head(file.old_path or e.path), lnum = nums.old }
-      end
-      return { target = at_index(e.path), lnum = nums.new }
-    end
-    if minus then
-      return { target = at_index(file.old_path or e.path), lnum = nums.old }
-    end
-    return { target = repo:abs(e.path), lnum = nums.new }
+    return hunk_target(repo, i)
   end
   if i.kind == "commit" or i.kind == "rebase" then
     return { target = object.resolve(repo, i.commit) }

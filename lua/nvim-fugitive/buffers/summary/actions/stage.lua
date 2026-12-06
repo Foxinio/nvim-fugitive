@@ -73,82 +73,63 @@ local selection_of = {
 selection_of.rebase = selection_of.commit
 selection_of.diffline = selection_of.hunk
 
----Items addressed by lines l1..l2 (normal mode: l1 == l2).
----@param buf integer
----@param l1 integer
----@param l2 integer
----@return fugitive.Selection[]
-function M.selection(buf, l1, l2)
-  local st = state(buf)
-  if not st then
+---One line: the item it belongs to (a diff line with no hunk heading of
+---its own still stages as a patch).
+local function line_selection(st, lnum)
+  local line = st.info[lnum]
+  local it = line and line.item
+  if not it then
     return {}
   end
-  local items = {}
-  if l1 == l2 then
-    local line = st.info[l1]
-    local it = line and line.item
-    if not it then
-      return {}
-    end
-    -- a diff line with no hunk heading of its own still stages as a patch
-    if line.kind == "diffline" and it.kind ~= "hunk" then
-      it = line
-    end
-    local one = selection_of[it.kind]
-    return one and one(st, it, line) or {}
+  if line.kind == "diffline" and it.kind ~= "hunk" then
+    it = line
   end
-  -- a range: whole files if any file line is included, else selected lines
-  local files, seen = {}, {}
-  local patches, order = {}, {}
-  for lnum = l1, l2 do
-    local i = st.info[lnum]
-    if i and (i.kind == "file" or i.kind == "dir") then
-      for _, e in ipairs(i.kind == "dir" and i.entries or { i.entry }) do
-        local k = i.section .. "\0" .. e.path
-        if not seen[k] then
-          seen[k] = true
-          table.insert(files, { type = "file", section = i.section, entry = e, info = i })
-        end
-      end
-    elseif i and i.kind == "section" then
-      table.insert(files, {
-        type = "section",
-        section = i.section,
-        entries = section_entries(st, i.section),
-        info = i,
-      })
-    elseif i and (i.kind == "hunk" or i.kind == "diffline") then
-      local k = i.section .. "\0" .. i.entry.path
-      local p = patches[k]
-      if not p then
-        p = {
-          type = "patch",
-          section = i.section,
-          entry = i.entry,
-          file = i.file,
-          by_hunk = {},
-          info = i,
-        }
-        patches[k] = p
-        table.insert(order, k)
-      end
-      local h = p.by_hunk[i.hunk_index]
-      if not h then
-        h = { hunk = i.file.hunks[i.hunk_index], lines = {}, index = i.hunk_index }
-        p.by_hunk[i.hunk_index] = h
-      end
-      if i.kind == "hunk" then
-        h.lines = nil -- header selected: whole hunk
-      elseif h.lines then
-        h.lines[i.line_index] = true
-      end
-    elseif i and (i.kind == "commit" or i.kind == "rebase") then
-      table.insert(items, { type = "commit", section = i.section, info = i })
+  local one = selection_of[it.kind]
+  return one and one(st, it, line) or {}
+end
+
+---The files of a file or directory line, once each.
+local function add_files(files, seen, i)
+  for _, e in ipairs(i.kind == "dir" and i.entries or { i.entry }) do
+    local k = i.section .. "\0" .. e.path
+    if not seen[k] then
+      seen[k] = true
+      table.insert(files, { type = "file", section = i.section, entry = e, info = i })
     end
   end
-  if #files > 0 then
-    return files
+end
+
+---A hunk or diff line into its file's patch: a hunk header takes the whole
+---hunk, a diff line only itself.
+local function add_patch_line(patches, order, i)
+  local k = i.section .. "\0" .. i.entry.path
+  local p = patches[k]
+  if not p then
+    p = {
+      type = "patch",
+      section = i.section,
+      entry = i.entry,
+      file = i.file,
+      by_hunk = {},
+      info = i,
+    }
+    patches[k] = p
+    table.insert(order, k)
   end
+  local h = p.by_hunk[i.hunk_index]
+  if not h then
+    h = { hunk = i.file.hunks[i.hunk_index], lines = {}, index = i.hunk_index }
+    p.by_hunk[i.hunk_index] = h
+  end
+  if i.kind == "hunk" then
+    h.lines = nil -- header selected: whole hunk
+  elseif h.lines then
+    h.lines[i.line_index] = true
+  end
+end
+
+---The patches, in the order their files came, each with its hunks in order.
+local function add_patches(items, patches, order)
   for _, k in ipairs(order) do
     local p = patches[k]
     local idx = vim.tbl_keys(p.by_hunk)
@@ -160,6 +141,45 @@ function M.selection(buf, l1, l2)
     p.by_hunk = nil
     table.insert(items, p)
   end
+end
+
+---Items addressed by lines l1..l2 (normal mode: l1 == l2).
+---@param buf integer
+---@param l1 integer
+---@param l2 integer
+---@return fugitive.Selection[]
+function M.selection(buf, l1, l2)
+  local st = state(buf)
+  if not st then
+    return {}
+  end
+  if l1 == l2 then
+    return line_selection(st, l1)
+  end
+  -- a range: whole files if any file line is included, else selected lines
+  local items, files, seen = {}, {}, {}
+  local patches, order = {}, {}
+  for lnum = l1, l2 do
+    local i = st.info[lnum]
+    if i and (i.kind == "file" or i.kind == "dir") then
+      add_files(files, seen, i)
+    elseif i and i.kind == "section" then
+      table.insert(files, {
+        type = "section",
+        section = i.section,
+        entries = section_entries(st, i.section),
+        info = i,
+      })
+    elseif i and (i.kind == "hunk" or i.kind == "diffline") then
+      add_patch_line(patches, order, i)
+    elseif i and (i.kind == "commit" or i.kind == "rebase") then
+      table.insert(items, { type = "commit", section = i.section, info = i })
+    end
+  end
+  if #files > 0 then
+    return files
+  end
+  add_patches(items, patches, order)
   return items
 end
 

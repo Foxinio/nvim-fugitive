@@ -227,6 +227,45 @@ function M.line_numbers(hunk)
   return out
 end
 
+---One hunk with only the selected lines changed: the rest become context
+---or are dropped (see M.build_patch). Nil when no selected line changes.
+---@return string[]?
+local function hunk_patch(hunk, selected, reverse)
+  local body = {}
+  local old_c, new_c = 0, 0
+  local changed = false
+  local prev_kept = true
+  for idx, l in ipairs(hunk.lines) do
+    local c = l:sub(1, 1)
+    local on = selected[idx]
+    if c == "\\" then
+      if prev_kept then
+        table.insert(body, l)
+      end
+    elseif (c == "-" or c == "+") and on then
+      table.insert(body, l)
+      if c == "-" then
+        old_c = old_c + 1
+      else
+        new_c = new_c + 1
+      end
+      changed = true
+      prev_kept = true
+    elseif (c == "-" and reverse) or (c == "+" and not reverse) then
+      prev_kept = false
+    else
+      table.insert(body, c == " " and l or (c == "-" or c == "+") and " " .. l:sub(2) or l)
+      old_c, new_c = old_c + 1, new_c + 1
+      prev_kept = true
+    end
+  end
+  if not changed then
+    return nil
+  end
+  local head = string.format("@@ -%d,%d +%d,%d @@", hunk.old_start, old_c, hunk.new_start, new_c)
+  return vim.list_extend({ head }, body)
+end
+
 ---Build a patch containing the selected lines of some hunks of one file.
 ---
 ---`reverse = false` builds a patch to apply forwards (staging the selected
@@ -250,62 +289,13 @@ function M.build_patch(file, selections, reverse)
     if hunk.combined then
       return nil
     end
+    local lines = sel.lines and hunk_patch(hunk, sel.lines, reverse)
     if not sel.lines then
-      table.insert(out, hunk.header)
-      vim.list_extend(out, hunk.lines)
+      lines = vim.list_extend({ hunk.header }, hunk.lines)
+    end
+    if lines then
       any = true
-    else
-      local body = {}
-      local old_c, new_c = 0, 0
-      local changed = false
-      local prev_kept = true
-      for idx, l in ipairs(hunk.lines) do
-        local c = l:sub(1, 1)
-        local selected = sel.lines[idx]
-        if c == "\\" then
-          if prev_kept then
-            table.insert(body, l)
-          end
-        elseif c == "-" then
-          if selected then
-            table.insert(body, l)
-            old_c = old_c + 1
-            changed = true
-            prev_kept = true
-          elseif reverse then
-            prev_kept = false
-          else
-            table.insert(body, " " .. l:sub(2))
-            old_c, new_c = old_c + 1, new_c + 1
-            prev_kept = true
-          end
-        elseif c == "+" then
-          if selected then
-            table.insert(body, l)
-            new_c = new_c + 1
-            changed = true
-            prev_kept = true
-          elseif reverse then
-            table.insert(body, " " .. l:sub(2))
-            old_c, new_c = old_c + 1, new_c + 1
-            prev_kept = true
-          else
-            prev_kept = false
-          end
-        else
-          table.insert(body, l)
-          old_c, new_c = old_c + 1, new_c + 1
-          prev_kept = true
-        end
-      end
-      if changed then
-        any = true
-        table.insert(
-          out,
-          string.format("@@ -%d,%d +%d,%d @@", hunk.old_start, old_c, hunk.new_start, new_c)
-        )
-        vim.list_extend(out, body)
-      end
+      vim.list_extend(out, lines)
     end
   end
   if not any then

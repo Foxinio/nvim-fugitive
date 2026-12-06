@@ -174,51 +174,53 @@ function M.next_expanded_hunk(buf)
   step(count)
 end
 
----gu / gU / gs / gp / gP / gr
-function M.stage_jump(buf, sections)
-  local st = state(buf)
-  if not st then
-    return
+---The first items of each section of these kinds, in the order given
+---(sections of the first kind before the next).
+local function section_firsts(st, sections)
+  local firsts, seen = {}, {}
+  local wanted = {}
+  for _, name in ipairs(sections) do
+    wanted[name] = true
   end
-  local count = vim.v.count
-  if count == 0 then
-    -- the first item of each section of these kinds, in order; from inside
-    -- one, go on to the next (there can be two Unpushed sections)
-    local firsts, seen = {}, {}
-    local wanted = {}
-    for _, name in ipairs(sections) do
-      wanted[name] = true
+  for l, i in ipairs(st.info) do
+    if wanted[i.section] and i.kind ~= "section" and not seen[i.section_id] then
+      seen[i.section_id] = true
+      table.insert(firsts, { id = i.section_id, lnum = l, kind = i.section })
     end
-    for l, i in ipairs(st.info) do
-      if wanted[i.section] and i.kind ~= "section" and not seen[i.section_id] then
-        seen[i.section_id] = true
-        table.insert(firsts, { id = i.section_id, lnum = l, kind = i.section })
-      end
-    end
-    -- the order the caller gave: sections of the first kind before the next
-    table.sort(firsts, function(a, b)
-      local ra, rb
-      for k, name in ipairs(sections) do
-        ra = ra or (name == a.kind and k)
-        rb = rb or (name == b.kind and k)
-      end
-      if ra ~= rb then
-        return ra < rb
-      end
-      return a.lnum < b.lnum
-    end)
-    local here = st.info[vim.fn.line(".")]
-    local target = firsts[1]
-    for k, f in ipairs(firsts) do
-      if here and here.section_id == f.id and firsts[k + 1] and firsts[k + 1].kind == f.kind then
-        target = firsts[k + 1]
-      end
-    end
-    if target then
-      vim.api.nvim_win_set_cursor(0, { target.lnum, 0 })
-    end
-    return
   end
+  table.sort(firsts, function(a, b)
+    local ra, rb
+    for k, name in ipairs(sections) do
+      ra = ra or (name == a.kind and k)
+      rb = rb or (name == b.kind and k)
+    end
+    if ra ~= rb then
+      return ra < rb
+    end
+    return a.lnum < b.lnum
+  end)
+  return firsts
+end
+
+---Without a count: the first item of the first such section; from inside
+---one, the next section of its kind (there can be two Unpushed sections).
+local function first_jump(st, sections)
+  local firsts = section_firsts(st, sections)
+  local here = st.info[vim.fn.line(".")]
+  local target = firsts[1]
+  for k, f in ipairs(firsts) do
+    if here and here.section_id == f.id and firsts[k + 1] and firsts[k + 1].kind == f.kind then
+      target = firsts[k + 1]
+    end
+  end
+  if target then
+    vim.api.nvim_win_set_cursor(0, { target.lnum, 0 })
+  end
+end
+
+---With a count: the count-th item of the first such section that has
+---items, or its last item when the count is past the end.
+local function counted_jump(st, sections, count)
   for _, name in ipairs(sections) do
     local n = 0
     for l, i in ipairs(st.info) do
@@ -230,13 +232,12 @@ function M.stage_jump(buf, sections)
         and i.kind ~= "diffmeta"
       then
         n = n + 1
-        if count == 0 or n == count then
+        if n == count then
           return vim.api.nvim_win_set_cursor(0, { l, 0 })
         end
       end
     end
-    -- count past the end: last item of the section
-    if n > 0 and count > 0 then
+    if n > 0 then
       for l = #st.info, 1, -1 do
         local i = st.info[l]
         if i.section == name and i.kind ~= "section" then
@@ -245,6 +246,18 @@ function M.stage_jump(buf, sections)
       end
     end
   end
+end
+
+---gu / gU / gs / gp / gP / gr
+function M.stage_jump(buf, sections)
+  local st = state(buf)
+  if not st then
+    return
+  end
+  if vim.v.count == 0 then
+    return first_jump(st, sections)
+  end
+  counted_jump(st, sections, vim.v.count)
 end
 
 return M
