@@ -19,7 +19,7 @@ make test     # unit + integration suites (plenary-busted, headless)
 make unit     # tests/unit only: pure modules, no buffers
 make integration
 make parity   # compare with upstream vim-fugitive: UPSTREAM=../vim-fugitive
-make coverage # line coverage of all suites (luacov): UPSTREAM=... adds parity
+make coverage # line coverage by integration tests (luacov): UPSTREAM=... adds parity
 make lint     # stylua --check, selene, lua-language-server on lua/
 make format   # stylua
 ```
@@ -158,10 +158,14 @@ The length limits above don't apply; any lengths below are suggestions.
 
 ## Coverage
 
-`make coverage` runs unit, integration and (when `UPSTREAM` is a checkout)
+`make coverage` runs the integration and (when `UPSTREAM` is a checkout)
 parity tests with luacov counting the plugin's lines (`lua/nvim-fugitive`,
 `plugin`, `ftplugin`), then prints a table of files sorted by coverage. The
 line-by-line report is `.tests/coverage/luacov.report.out`.
+
+Coverage counts behavioural tests only: unit tests run in `make test` but
+not here. Raise coverage with integration tests that drive real buffers,
+commands and maps, not with unit tests.
 
 It fails when the total drops below the floor in `.coverage-min`. When a
 change raises coverage, raise the floor in the same PR (rounded down). Lower
