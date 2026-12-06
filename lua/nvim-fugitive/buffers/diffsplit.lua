@@ -129,6 +129,56 @@ local function tag_group(wins)
   end
 end
 
+---Ours (stage 2) and theirs (stage 3) beside the work tree file, with
+---dp/d2o/d3o between them.
+local function split_conflict(repo, rel, buf, cur_win, opts, mods_extra)
+  local dir = modifier(3, opts.layout, opts.mods)
+  local ours = object.format(repo.git_dir, "2", rel)
+  local theirs = object.format(repo.git_dir, "3", rel)
+  local ow = open_side(ours, vim.trim(mods_extra .. " " .. dir .. " leftabove"))
+  local obuf = vim.api.nvim_get_current_buf()
+  map(obuf, "dp", "<Cmd>diffput " .. buf .. "<Bar>diffupdate<CR>")
+  diffthis(ow)
+  vim.api.nvim_set_current_win(cur_win)
+  local tw = open_side(theirs, vim.trim(mods_extra .. " " .. dir .. " rightbelow"))
+  local tbuf = vim.api.nvim_get_current_buf()
+  map(tbuf, "dp", "<Cmd>diffput " .. buf .. "<Bar>diffupdate<CR>")
+  diffthis(tw)
+  vim.api.nvim_set_current_win(cur_win)
+  map(buf, "d2o", "<Cmd>diffget " .. obuf .. "<Bar>diffupdate<CR>")
+  map(buf, "d3o", "<Cmd>diffget " .. tbuf .. "<Bar>diffupdate<CR>")
+  diffthis(cur_win)
+  vim.b[buf].fugitive_diff_3way = true
+  link_windows({ ow, cur_win, tw })
+  tag_group({ ow, cur_win, tw })
+  vim.cmd("wincmd =")
+end
+
+---What a two-way diff compares the buffer with: `against` (a commit means
+---the file at it), the work tree for an object, the merge base for a
+---conflict, else the index. Nil after reporting a bad `against`.
+local function two_way_target(repo, rel, obj, against)
+  if against and against ~= "" then
+    local spec = against --[[@as string]]
+    local r = object.parse_rev(spec)
+    if r and r.kind == "commit" then
+      spec = spec .. ":" .. rel --[[@as string]]
+    end
+    local target, err = object.resolve(repo, spec)
+    if not target then
+      notify.error(err or ("invalid object: " .. spec))
+    end
+    return target
+  elseif obj then
+    -- index, stage or commit blob: against the work tree
+    return repo:abs(rel)
+  elseif M.is_conflicted(repo, rel) then
+    notify.warn("Use :Gdiffsplit! for 3 way diff")
+    return object.format(repo.git_dir, "1", rel)
+  end
+  return object.format(repo.git_dir, "0", rel)
+end
+
 ---@class fugitive.DiffOpts
 ---@field against? string object spec (commit or rev:path, :N:path)
 ---@field three_way? boolean
@@ -151,62 +201,20 @@ function M.split(opts)
   M.close_others(cur_win)
   local mods_extra = (opts.mods or ""):gsub("vertical", ""):gsub("horizontal", "")
 
-  -- three-way conflict layout
   if
     opts.three_way
     or (opts.keep_focus and not opts.against and not obj and M.is_conflicted(repo, rel))
   then
-    if not M.is_conflicted(repo, rel) then
-      notify.warn(rel .. " has no conflicts; diffing against the index")
-    else
-      local dir = modifier(3, opts.layout, opts.mods)
-      local ours = object.format(repo.git_dir, "2", rel)
-      local theirs = object.format(repo.git_dir, "3", rel)
-      local ow = open_side(ours, vim.trim(mods_extra .. " " .. dir .. " leftabove"))
-      local obuf = vim.api.nvim_get_current_buf()
-      map(obuf, "dp", "<Cmd>diffput " .. buf .. "<Bar>diffupdate<CR>")
-      diffthis(ow)
-      vim.api.nvim_set_current_win(cur_win)
-      local tw = open_side(theirs, vim.trim(mods_extra .. " " .. dir .. " rightbelow"))
-      local tbuf = vim.api.nvim_get_current_buf()
-      map(tbuf, "dp", "<Cmd>diffput " .. buf .. "<Bar>diffupdate<CR>")
-      diffthis(tw)
-      vim.api.nvim_set_current_win(cur_win)
-      map(buf, "d2o", "<Cmd>diffget " .. obuf .. "<Bar>diffupdate<CR>")
-      map(buf, "d3o", "<Cmd>diffget " .. tbuf .. "<Bar>diffupdate<CR>")
-      diffthis(cur_win)
-      vim.b[buf].fugitive_diff_3way = true
-      link_windows({ ow, cur_win, tw })
-      tag_group({ ow, cur_win, tw })
-      vim.cmd("wincmd =")
-      return
+    if M.is_conflicted(repo, rel) then
+      return split_conflict(repo, rel, buf, cur_win, opts, mods_extra)
     end
+    notify.warn(rel .. " has no conflicts; diffing against the index")
   end
 
-  -- two-way
-  local target
-  if opts.against and opts.against ~= "" then
-    local spec = opts.against --[[@as string]]
-    local r = object.parse_rev(spec)
-    if r and r.kind == "commit" then
-      spec = spec .. ":" .. rel --[[@as string]]
-    end
-    local err
-    target, err = object.resolve(repo, spec)
-    if not target then
-      notify.error(err or ("invalid object: " .. spec))
-      return
-    end
-  elseif obj then
-    -- index, stage or commit blob: against the work tree
-    target = repo:abs(rel)
-  elseif M.is_conflicted(repo, rel) then
-    target = object.format(repo.git_dir, "1", rel)
-    notify.warn("Use :Gdiffsplit! for 3 way diff")
-  else
-    target = object.format(repo.git_dir, "0", rel)
+  local target = two_way_target(repo, rel, obj, opts.against)
+  if not target then
+    return
   end
-
   local dir = modifier(2, opts.layout, opts.mods)
   -- the work tree version is always placed to the right or bottom
   local target_is_worktree = not target:match("^fugitive://")

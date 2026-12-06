@@ -250,27 +250,9 @@ function M.for_origin(origin_buf)
   end
 end
 
----Open the blame window for the current buffer.
----@param opts? {flags?: string[], mods?: string, repo?: fugitive.Repo}
----@return integer? blame_buf
-function M.open(opts)
-  opts = opts or {}
-  -- from a blame window: blame its file again (like upstream)
-  local current = M._state[vim.api.nvim_get_current_buf()]
-  if current then
-    if not vim.api.nvim_win_is_valid(current.origin_win) then
-      return nil
-    end
-    M.close(vim.api.nvim_get_current_buf())
-    vim.api.nvim_set_current_win(current.origin_win)
-  end
-  local origin_buf = vim.api.nvim_get_current_buf()
-  local origin_win = vim.api.nvim_get_current_win()
-  local repo = opts.repo or require("nvim-fugitive.git.repo").require(origin_buf)
-  if not repo then
-    return nil
-  end
-  local flags = opts.flags or {}
+---Run git blame for `origin_buf`: its lines, the path and commit blamed,
+---or nil after reporting why not.
+local function run_blame(repo, origin_buf, flags)
   local args, path, commit, tmp, err = blame_args(repo, origin_buf, flags)
   if not args then
     notify.error(err or "cannot blame this buffer")
@@ -290,14 +272,12 @@ function M.open(opts)
     )
     return nil
   end
-  -- one blame window per origin buffer
-  local existing = M.for_origin(origin_buf)
-  if existing then
-    M.close(existing)
-    vim.api.nvim_set_current_win(origin_win)
-  end
-  local lines = vim.split((res.stdout:gsub("\n$", "")), "\n", { plain = true })
+  return vim.split((res.stdout:gsub("\n$", "")), "\n", { plain = true }), path, commit
+end
 
+---Scroll-bind the file window, unwrapped and unfolded; the options it had,
+---to restore when the blame closes.
+local function bind_origin(origin_win)
   local restore = {
     scrollbind = vim.wo[origin_win].scrollbind,
     wrap = vim.wo[origin_win].wrap,
@@ -306,9 +286,25 @@ function M.open(opts)
   vim.wo[origin_win].scrollbind = true
   vim.wo[origin_win].wrap = false
   vim.wo[origin_win].foldenable = false
-  local top = vim.fn.line("w0", origin_win)
-  local cursor = vim.api.nvim_win_get_cursor(origin_win)[1]
+  return restore
+end
 
+local blame_window_options = {
+  number = false,
+  relativenumber = false,
+  scrollbind = true,
+  wrap = false,
+  foldcolumn = "0",
+  foldenable = false,
+  winfixwidth = true,
+  signcolumn = "no",
+  list = false,
+  cursorline = true,
+}
+
+---The blame buffer in a split beside the file window, as wide as its
+---metadata and lined up with the file at `top` and `cursor`.
+local function show(repo, lines, path, mods, top, cursor)
   local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   vim.bo[buf].modifiable = false
@@ -316,22 +312,10 @@ function M.open(opts)
   vim.b[buf].git_dir = repo.git_dir
   pcall(vim.api.nvim_buf_set_name, buf, "fugitive-blame://" .. buf .. "/" .. path)
 
-  local mods = opts.mods and opts.mods:match("%S") and opts.mods or "leftabove"
-  vim.cmd(mods .. " vsplit")
+  vim.cmd((mods and mods:match("%S") and mods or "leftabove") .. " vsplit")
   local win = vim.api.nvim_get_current_win()
   vim.api.nvim_win_set_buf(win, buf)
-  for opt, value in pairs({
-    number = false,
-    relativenumber = false,
-    scrollbind = true,
-    wrap = false,
-    foldcolumn = "0",
-    foldenable = false,
-    winfixwidth = true,
-    signcolumn = "no",
-    list = false,
-    cursorline = true,
-  }) do
+  for opt, value in pairs(blame_window_options) do
     vim.wo[win][opt] = value
   end
   pcall(function()
@@ -346,19 +330,12 @@ function M.open(opts)
   -- align with the file window
   vim.fn.winrestview({ topline = top, lnum = math.min(cursor, #lines) })
   vim.cmd("syncbind")
+  return buf
+end
 
-  M._state[buf] = {
-    repo = repo,
-    origin_buf = origin_buf,
-    origin_win = origin_win,
-    path = path --[[@as string]],
-    commit = commit,
-    flags = flags,
-    restore = restore,
-  }
-  require("nvim-fugitive.maps").apply(buf, "blame", M.actions(buf))
-  -- the blame window is useless without its file window: close it too
-  -- (it has 'winfixbuf', so it could not show anything else)
+---Close the blame with its file window (it has 'winfixbuf', so it could not
+---show anything else); when it goes, give the file window its options back.
+local function tie_to_origin(buf, origin_win)
   vim.api.nvim_create_autocmd("WinClosed", {
     pattern = tostring(origin_win),
     once = true,
@@ -386,6 +363,54 @@ function M.open(opts)
       end
     end,
   })
+end
+
+---Open the blame window for the current buffer.
+---@param opts? {flags?: string[], mods?: string, repo?: fugitive.Repo}
+---@return integer? blame_buf
+function M.open(opts)
+  opts = opts or {}
+  -- from a blame window: blame its file again (like upstream)
+  local current = M._state[vim.api.nvim_get_current_buf()]
+  if current then
+    if not vim.api.nvim_win_is_valid(current.origin_win) then
+      return nil
+    end
+    M.close(vim.api.nvim_get_current_buf())
+    vim.api.nvim_set_current_win(current.origin_win)
+  end
+  local origin_buf = vim.api.nvim_get_current_buf()
+  local origin_win = vim.api.nvim_get_current_win()
+  local repo = opts.repo or require("nvim-fugitive.git.repo").require(origin_buf)
+  if not repo then
+    return nil
+  end
+  local flags = opts.flags or {}
+  local lines, path, commit = run_blame(repo, origin_buf, flags)
+  if not lines then
+    return nil
+  end
+  -- one blame window per origin buffer
+  local existing = M.for_origin(origin_buf)
+  if existing then
+    M.close(existing)
+    vim.api.nvim_set_current_win(origin_win)
+  end
+  local restore = bind_origin(origin_win)
+  local top = vim.fn.line("w0", origin_win)
+  local cursor = vim.api.nvim_win_get_cursor(origin_win)[1]
+  local buf = show(repo, lines, path, opts.mods, top, cursor)
+  M._state[buf] = {
+    repo = repo,
+    origin_buf = origin_buf,
+    origin_win = origin_win,
+    path = path --[[@as string]],
+    commit = commit,
+    flags = flags,
+    restore = restore,
+  }
+  require("nvim-fugitive.maps").apply(buf, "blame", M.actions(buf))
+  tie_to_origin(buf, origin_win)
   return buf
 end
 

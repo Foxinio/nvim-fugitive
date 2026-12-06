@@ -45,6 +45,22 @@ local function select(p, bufnr, pred, action)
   action(bufnr)
 end
 
+---Run the prompt's insert-mode mapping for `lhs`.
+local function press(lhs)
+  return function(bufnr)
+    local want = vim.keycode(lhs)
+    for _, m in ipairs(vim.api.nvim_buf_get_keymap(bufnr, "i")) do
+      if vim.keycode(m.lhs) == want then
+        if m.callback then
+          return m.callback()
+        end
+        return vim.api.nvim_feedkeys(want, "x", false)
+      end
+    end
+    error("no mapping " .. lhs)
+  end
+end
+
 describe("telescope integration", function()
   before_each(function()
     H.reset_ui()
@@ -213,6 +229,178 @@ describe("telescope integration", function()
     assert.equals(2, #p.finder.results)
     require("telescope.actions").send_to_qflist(bufnr)
     assert.equals(2, #vim.fn.getqflist())
+  end)
+end)
+
+describe("telescope picker keys", function()
+  local log, restore
+  before_each(function()
+    H.reset_ui()
+    log, restore = H.capture_notify()
+  end)
+  after_each(function()
+    restore()
+  end)
+
+  local function log_repo()
+    local repo = H.repo({ files = { ["a"] = "a\n" } })
+    local sha = repo:commit("second", { ["b"] = "b\n" })
+    vim.cmd("cd " .. repo.root)
+    return repo, sha
+  end
+
+  local function on_log(sha, key)
+    require("nvim-fugitive.integrations.telescope.pickers").log()
+    local p, bufnr = picker()
+    select(p, bufnr, function(v)
+      return v.sha == sha
+    end, press(key))
+  end
+
+  it("log: <C-y> and <M-y> yank the short and full hash", function()
+    if not has_telescope then
+      return
+    end
+    local _, sha = log_repo()
+    on_log(sha, "<M-y>")
+    assert.equals(sha, vim.fn.getreg('"'))
+    H.reset_ui()
+    on_log(sha, "<C-y>")
+    assert.truthy(sha:find(vim.fn.getreg('"'), 1, true) == 1)
+    assert.truthy(log[#log].msg:match("^yanked "))
+  end)
+
+  it("log: <M-c> detaches at the commit, <M-r> reverts it", function()
+    if not has_telescope then
+      return
+    end
+    local repo, sha = log_repo()
+    local first = repo:rev("HEAD~1")
+    on_log(first, "<M-c>")
+    H.wait(function()
+      return repo:rev("HEAD") == first
+    end, "detached")
+    repo:git("checkout", "-q", "main")
+    require("nvim-fugitive").setup({})
+    vim.env.GIT_EDITOR = "true"
+    on_log(sha, "<M-r>")
+    H.wait(function()
+      return vim.uv.fs_stat(repo:path("b")) == nil
+    end, "reverted", 10000)
+  end)
+
+  it("log: <M-p> cherry-picks, <M-d> diffs the file against it", function()
+    if not has_telescope then
+      return
+    end
+    local repo = H.repo({ files = { ["a"] = "a\n" } })
+    repo:git("checkout", "-q", "-b", "topic")
+    local pick = repo:commit("on topic", { ["t"] = "t\n" })
+    repo:git("checkout", "-q", "main")
+    repo:commit("changes a", { ["a"] = "A\n" })
+    vim.cmd("cd " .. repo.root)
+    vim.cmd("edit a")
+    require("nvim-fugitive.integrations.telescope.pickers").log({ args = { "--all" } })
+    local p, bufnr = picker()
+    select(p, bufnr, function(v)
+      return v.sha == pick
+    end, press("<M-p>"))
+    H.wait(function()
+      return vim.uv.fs_stat(repo:path("t")) ~= nil
+    end, "cherry-picked", 10000)
+    vim.cmd("only")
+    vim.cmd("edit a")
+    local first = repo:rev("HEAD~2")
+    on_log(first, "<M-d>")
+    H.wait(function()
+      return #vim.api.nvim_tabpage_list_wins(0) == 2
+    end, "diff split")
+    assert.truthy(vim.iter(vim.api.nvim_tabpage_list_wins(0)):any(function(w)
+      return vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(w)):match(first) ~= nil
+    end))
+  end)
+
+  it("log: <CR> calls the caller's on_select", function()
+    if not has_telescope then
+      return
+    end
+    local _, sha = log_repo()
+    local got
+    require("nvim-fugitive.integrations.telescope.pickers").log({
+      on_select = function(c)
+        got = c.sha
+      end,
+    })
+    local p, bufnr = picker()
+    select(p, bufnr, function(v)
+      return v.sha == sha
+    end, require("telescope.actions").select_default)
+    assert.equals(sha, got)
+  end)
+
+  local function refs_repo()
+    local repo = H.repo({ files = { ["a"] = "a\n" } })
+    local origin = H.repo({ bare = true })
+    repo:git("remote", "add", "origin", origin.root)
+    repo:git("checkout", "-q", "-b", "feature")
+    repo:commit("feature", { ["f"] = "f\n" })
+    repo:git("push", "-q", "origin", "main", "feature", "feature:remote-only")
+    repo:git("fetch", "-q", "origin")
+    repo:git("checkout", "-q", "main")
+    vim.cmd("cd " .. repo.root)
+    return repo
+  end
+
+  local function on_ref(name, key)
+    require("nvim-fugitive.integrations.telescope.pickers").refs()
+    local p, bufnr = picker()
+    select(p, bufnr, function(v)
+      return v.name == name
+    end, key)
+  end
+
+  local function head(repo)
+    return vim.trim(repo:git("rev-parse", "--abbrev-ref", "HEAD"))
+  end
+
+  it("refs: a remote branch checks out its local branch, made to track when missing", function()
+    if not has_telescope then
+      return
+    end
+    local repo = refs_repo()
+    local default = require("telescope.actions").select_default
+    on_ref("origin/feature", default)
+    H.wait(function()
+      return head(repo) == "feature"
+    end, "existing local branch")
+    on_ref("origin/remote-only", default)
+    H.wait(function()
+      return head(repo) == "remote-only"
+    end, "tracking branch")
+    assert.equals("origin/remote-only", vim.trim(repo:git("rev-parse", "--abbrev-ref", "@{u}")))
+  end)
+
+  it("refs: <M-d> lists the changed files, <M-m> merges, <M-r> rebases", function()
+    if not has_telescope then
+      return
+    end
+    local repo = refs_repo()
+    on_ref("feature", press("<M-d>"))
+    H.wait(function()
+      return #vim.fn.getqflist() == 1
+    end, "quickfix")
+    assert.equals("changed vs feature", vim.fn.getqflist()[1].text)
+    vim.cmd("cclose")
+    on_ref("feature", press("<M-m>"))
+    H.wait(function()
+      return vim.uv.fs_stat(repo:path("f")) ~= nil
+    end, "merged", 10000)
+    repo:git("checkout", "-q", "-b", "side", "HEAD~1")
+    repo:commit("side", { ["s"] = "s\n" })
+    on_ref("main", press("<M-r>"))
+    H.wait(function()
+      return vim.uv.fs_stat(repo:path("f")) ~= nil and head(repo) == "side"
+    end, "rebased", 10000)
   end)
 end)
 
