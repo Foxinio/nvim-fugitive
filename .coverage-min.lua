@@ -61,7 +61,7 @@ return {
     ["lua/nvim-fugitive/ui/output.lua"] = 91,
     ["lua/nvim-fugitive/ui/terminal.lua"] = 97,
     ["lua/nvim-fugitive/ui/window_select.lua"] = 89,
-    ["lua/nvim-fugitive/watch.lua"] = 90,
+    ["lua/nvim-fugitive/watch.lua"] = 91,
     ["plugin/fugitive.lua"] = 88,
   },
 }
