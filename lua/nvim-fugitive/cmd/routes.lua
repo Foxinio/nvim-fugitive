@@ -420,6 +420,77 @@ end
 ---@field alias string? the git alias that was run
 ---@field shell boolean? a shell (`!`) alias is involved
 
+---Unfold aliases (of aliases …) like git does; a shell alias that runs a
+---single git command is unfolded into that command. Marks `result.shell`
+---for a shell alias.
+---@return string? sub, string[] rest, {name: string, rest: string[]}[] chain, boolean shell_unknown
+local function unfold_aliases(sub, rest, aliases, result)
+  local chain, seen = {}, {}
+  while sub and not M.subcommands[sub] and aliases and not seen[sub] do
+    local expansion, body = aliases(sub)
+    if not expansion then
+      break
+    end
+    seen[sub] = true
+    table.insert(chain, { name = sub, rest = rest })
+    local words
+    if expansion[1] then
+      words = vim.list_extend(vim.deepcopy(expansion), rest)
+    else
+      result.shell = true
+      words = body and argv.shell_alias_command(body, rest)
+      if not words then
+        return sub, rest, chain, true
+      end
+    end
+    local p = argv.parse(words)
+    if not p.sub then
+      break
+    end
+    sub, rest = p.sub, p.rest
+  end
+  return sub, rest, chain, false
+end
+
+---The route an alias chain decides: `routes` keyed by an alias name win,
+---the name typed first; a shell alias doing something else runs as a task,
+---like other long commands.
+---@return string? route, boolean? explicit
+local function alias_route(overrides, chain, shell_unknown, parsed)
+  for _, link in ipairs(chain) do
+    local chosen = M.override(overrides, link.name, link.rest)
+    if chosen then
+      return chosen, true
+    end
+  end
+  if shell_unknown then
+    return parsed.paginate and "float" or parsed.no_pager and "notification" or "overseer"
+  end
+end
+
+---A subcommand's own route (long-running ones as tasks), then --paginate
+---and --no-pager.
+local function default_route(sub, rest, parsed, long_running)
+  local route
+  if M.is_long_running(sub, rest, long_running) then
+    route = "overseer"
+  else
+    local spec = M.subcommands[sub]
+    if spec then
+      route = type(spec.route) == "function" and spec.route(rest, spec) or spec.route
+    else
+      route = "notify"
+    end
+    route = M.normalize(route --[[@as string]])
+  end
+  if parsed.paginate and route == "notification" then
+    return "float"
+  elseif parsed.no_pager and M.is_pager(route) then
+    return "notification"
+  end
+  return route
+end
+
 ---Classify a `:Git` argument list.
 ---@param args string[]
 ---`opts.aliases(name)` returns a git alias's expansion, or `{}` for a shell
@@ -432,85 +503,27 @@ function M.classify(args, opts)
     or nil
   local overrides = opts.overrides or (cfg and cfg.routes) or {}
   local parsed = argv.parse(args)
-  local sub, rest = parsed.sub, parsed.rest
   local result = { parsed = parsed }
-  -- unfold aliases (of aliases …) like git does; a shell alias that runs a
-  -- single git command is unfolded into that command
-  local chain, seen = {}, {}
-  local shell_unknown = false
-  while sub and not M.subcommands[sub] and opts.aliases and not seen[sub] do
-    local expansion, body = opts.aliases(sub)
-    if not expansion then
-      break
-    end
-    seen[sub] = true
-    table.insert(chain, { name = sub, rest = rest })
-    local words = expansion --[[@as string[]?]]
-    if not expansion[1] then
-      result.shell = true
-      words = body and argv.shell_alias_command(body, rest)
-      if not words then
-        shell_unknown = true
-        break
-      end
-    else
-      words = vim.list_extend(vim.deepcopy(expansion), rest)
-    end
-    local p = argv.parse(words)
-    if not p.sub then
-      break
-    end
-    sub, rest = p.sub, p.rest
-  end
+  local sub, rest, chain, shell_unknown =
+    unfold_aliases(parsed.sub, parsed.rest, opts.aliases, result)
+  result.sub = sub
   if #chain > 0 then
     result.alias = chain[1].name
-    -- `routes` keyed by an alias name win, the name typed first
-    for _, link in ipairs(chain) do
-      local chosen = M.override(overrides, link.name, link.rest)
-      if chosen then
-        result.sub = sub
-        result.route = chosen
-        result.explicit = true
-        return result
-      end
-    end
-    if shell_unknown then
-      -- a shell alias doing something else: run it as a task, like other
-      -- long commands
-      result.sub = sub
-      result.route = parsed.paginate and "float" or parsed.no_pager and "notification" or "overseer"
+    result.route, result.explicit = alias_route(overrides, chain, shell_unknown, parsed)
+    if result.route then
       return result
     end
   end
-  result.sub = sub
   if not sub then
     result.route = "notification"
     return result
   end
   local chosen = M.override(overrides, sub, rest)
   if chosen then
-    result.route = chosen
-    result.explicit = true
+    result.route, result.explicit = chosen, true
     return result
   end
-  local route
-  if M.is_long_running(sub, rest, opts.long_running) then
-    route = "overseer"
-  else
-    local spec = M.subcommands[sub]
-    if spec then
-      route = type(spec.route) == "function" and spec.route(rest, spec) or spec.route
-    else
-      route = "notify"
-    end
-    route = M.normalize(route --[[@as string]])
-  end
-  if parsed.paginate and route == "notification" then
-    route = "float"
-  elseif parsed.no_pager and M.is_pager(route) then
-    route = "notification"
-  end
-  result.route = route
+  result.route = default_route(sub, rest, parsed, opts.long_running)
   return result
 end
 
