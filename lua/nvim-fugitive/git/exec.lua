@@ -87,14 +87,11 @@ function M.shell_command(own, args, shell)
   return cmd
 end
 
----Build the argv and vim.system options for a git invocation.
----@param args string[]
----@param opts? fugitive.ExecOpts
----@return string[] cmd, table sysopts, string? editor_id
-function M.build(args, opts)
-  opts = opts or {}
-  local repo = opts.repo
-  local cmd = { M.git }
+---The environment every git process gets: no prompt (unless interactive),
+---no pager, no colour, the editor shim, and no inherited repository
+---selection (false: unset).
+---@return table<string, string|false> env, string? editor_id
+local function base_env(opts)
   ---@type table<string, string|false>
   local env = {
     GIT_TERMINAL_PROMPT = opts.interactive and nil or "0",
@@ -104,36 +101,10 @@ function M.build(args, opts)
   }
   -- Every process gets the editor shim; without an editor id (background,
   -- headless) it aborts the edit loudly instead of hanging (§5.2.1).
-  local editor_env, editor_id = require("nvim-fugitive.buffers.editor").env(repo, opts.editor)
+  local editor_env, editor_id = require("nvim-fugitive.buffers.editor").env(opts.repo, opts.editor)
   for k, v in pairs(editor_env) do
     env[k] = v
   end
-  if not opts.raw then
-    vim.list_extend(cmd, M.common_flags)
-  end
-  -- colours on, as in a terminal: the later -c wins (never through a
-  -- shell, whose output may go to a file or another command)
-  local color = not opts.shell and opts.color or nil
-  for _, key in ipairs(color or {}) do
-    vim.list_extend(cmd, { "-c", key .. "=always" })
-  end
-  if color then
-    env.NO_COLOR = false
-  end
-  local cwd = opts.cwd
-  if repo then
-    if repo.worktree then
-      cwd = cwd or repo.worktree
-      if repo.explicit then
-        -- external git dir (dotfiles, core.worktree): name both
-        vim.list_extend(cmd, { "--git-dir=" .. repo.git_dir, "--work-tree=" .. repo.worktree })
-      end
-    else
-      table.insert(cmd, "--git-dir=" .. repo.git_dir)
-      cwd = cwd or repo.git_dir
-    end
-  end
-  -- never let an inherited repository selection leak into our children
   for _, var in ipairs({
     "GIT_DIR",
     "GIT_WORK_TREE",
@@ -145,7 +116,30 @@ function M.build(args, opts)
       env[var] = false
     end
   end
-  -- translate -c sequence.editor=… etc. into env, keep everything else
+  return env, editor_id
+end
+
+---Flags naming the repository, and the directory git runs in.
+---@return string? cwd
+local function repo_flags(cmd, repo, cwd)
+  if not repo then
+    return cwd
+  end
+  if not repo.worktree then
+    table.insert(cmd, "--git-dir=" .. repo.git_dir)
+    return cwd or repo.git_dir
+  end
+  if repo.explicit then
+    -- external git dir (dotfiles, core.worktree): name both
+    vim.list_extend(cmd, { "--git-dir=" .. repo.git_dir, "--work-tree=" .. repo.worktree })
+  end
+  return cwd or repo.worktree
+end
+
+---`-c sequence.editor=…` and the like become environment variables; the
+---other arguments are kept.
+---@return string[] rest
+local function config_to_env(args, env)
   local i, rest = 1, {}
   while i <= #args do
     local a = args[i]
@@ -163,6 +157,54 @@ function M.build(args, opts)
       i = i + 1
     end
   end
+  return rest
+end
+
+---The env of vim.system: the set variables, and, when some inherited ones
+---must go (vim.system cannot unset them), the whole environment without
+---them and clear_env.
+local function system_env(env, sysopts)
+  local sysenv, unset = {}, {}
+  for k, v in pairs(env) do
+    if v ~= false then
+      sysenv[k] = v
+    elseif vim.env[k] ~= nil then
+      unset[k] = true
+    end
+  end
+  sysopts.env = sysenv
+  if next(unset) then
+    local full = vim.fn.environ()
+    for k in pairs(unset) do
+      full[k] = nil
+    end
+    sysopts.env = vim.tbl_extend("force", full, sysenv)
+    sysopts.clear_env = true
+  end
+end
+
+---Build the argv and vim.system options for a git invocation.
+---@param args string[]
+---@param opts? fugitive.ExecOpts
+---@return string[] cmd, table sysopts, string? editor_id
+function M.build(args, opts)
+  opts = opts or {}
+  local cmd = { M.git }
+  local env, editor_id = base_env(opts)
+  if not opts.raw then
+    vim.list_extend(cmd, M.common_flags)
+  end
+  -- colours on, as in a terminal: the later -c wins (never through a
+  -- shell, whose output may go to a file or another command)
+  local color = not opts.shell and opts.color or nil
+  for _, key in ipairs(color or {}) do
+    vim.list_extend(cmd, { "-c", key .. "=always" })
+  end
+  if color then
+    env.NO_COLOR = false
+  end
+  local cwd = repo_flags(cmd, opts.repo, opts.cwd)
+  local rest = config_to_env(args, env)
   if opts.editor then
     vim.list_extend(cmd, { "-c", "advice.waitingForEditor=false" })
   end
@@ -174,36 +216,15 @@ function M.build(args, opts)
   for k, v in pairs(opts.env or {}) do
     env[k] = v
   end
-  local sysenv = {}
-  for k, v in pairs(env) do
-    if v ~= false then
-      sysenv[k] = v
-    end
-  end
   local sysopts = {
     cwd = cwd,
-    env = sysenv,
     text = true,
     stdin = opts.stdin,
     stdout = opts.on_stdout,
     stderr = opts.on_stderr,
     detach = opts.detach or (opts.editor and true) or nil,
   }
-  -- vim.system cannot unset inherited variables; do it via clear_env on a copy.
-  local unset = {}
-  for k, v in pairs(env) do
-    if v == false and vim.env[k] ~= nil then
-      unset[k] = true
-    end
-  end
-  if next(unset) then
-    local full = vim.fn.environ()
-    for k in pairs(unset) do
-      full[k] = nil
-    end
-    sysopts.env = vim.tbl_extend("force", full, sysenv)
-    sysopts.clear_env = true
-  end
+  system_env(env, sysopts)
   return cmd, sysopts, editor_id
 end
 

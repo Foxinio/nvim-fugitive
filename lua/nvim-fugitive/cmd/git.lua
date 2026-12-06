@@ -229,107 +229,84 @@ function M.color_keys(repo, sub)
   return keys
 end
 
----Run a pager-type command; stream its output into the float (or a split
----with window modifiers). `<C-c>` in the pager cancels it.
----@param repo fugitive.Repo
----@param args string[]
----@param opts {mods?: string, sub?: string, window?: string, shell?: table}
----@return fugitive.Job
-function M.run_float(repo, args, opts)
+---The output of a pager command as it streams in: kept raw (for
+---:FugitiveOutput) and, once the buffer exists, decoded (git's colours
+---become highlights) and appended on the next tick.
+local function stream_into()
   local float = require("nvim-fugitive.ui.float")
   local ansi = require("nvim-fugitive.ui.ansi")
-  local buf
-  local entry
-  local pending, raw = {}, {}
-  local scheduled = false
-  -- git's colours become highlights; the buffer gets the plain text
-  local decoder = ansi.decoder()
-  local function flush()
-    scheduled = false
-    if #pending > 0 and buf then
-      local text, spans = decoder:feed(table.concat(pending))
-      pending = {}
-      if vim.api.nvim_buf_is_valid(buf) then
-        float.append(buf, text)
-        ansi.apply(buf, spans)
+  local st = { raw = {}, pending = {}, scheduled = false, decoder = ansi.decoder() }
+  function st.flush()
+    st.scheduled = false
+    if #st.pending > 0 and st.buf then
+      local text, spans = st.decoder:feed(table.concat(st.pending))
+      st.pending = {}
+      if vim.api.nvim_buf_is_valid(st.buf) then
+        float.append(st.buf, text)
+        ansi.apply(st.buf, spans)
       end
     end
   end
-  local env = {}
-  if vim.fn.executable("col") == 1 then
-    env.MANPAGER = "col -b"
-  else
-    env.MANPAGER = "cat"
+  function st.on_stdout(_, data)
+    if data then
+      table.insert(st.raw, data)
+      table.insert(st.pending, data)
+      if not st.scheduled then
+        st.scheduled = true
+        vim.schedule(st.flush)
+      end
+    end
   end
-  local job
-  job = repo:run(args, {
-    editor = true,
-    mods = opts.mods,
-    env = env,
-    shell = opts.shell,
-    -- colours only when term-color-parser.nvim can show them
-    color = ansi.available() and M.color_keys(repo, opts.sub) or nil,
-    on_stdout = function(_, data)
-      if data then
-        table.insert(raw, data)
-        table.insert(pending, data)
-        if not scheduled then
-          scheduled = true
-          vim.schedule(flush)
-        end
-      end
-    end,
-  }, function(res)
-    flush()
-    -- the streamed text is authoritative (with its colours, for
-    -- :FugitiveOutput); vim.system returns nil stdout when a callback
-    -- consumed it
-    if res.stdout == "" then
-      res.stdout = table.concat(raw)
+  return st
+end
+
+local function is_empty(buf)
+  return buf
+    and vim.api.nvim_buf_is_valid(buf)
+    and vim.trim(table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "")) == ""
+end
+
+---The pager after its command ends: no trailing empty line; a failure's
+---message in the float when it is long and nothing was paged, else as a
+---notification; an empty pager closes.
+local function finish_pager(buf, res)
+  local float = require("nvim-fugitive.ui.float")
+  if buf and vim.api.nvim_buf_is_valid(buf) then
+    vim.b[buf].fugitive_running = false
+    local last = vim.api.nvim_buf_get_lines(buf, -2, -1, false)[1]
+    if last == "" and vim.api.nvim_buf_line_count(buf) > 1 then
+      vim.bo[buf].modifiable = true
+      vim.api.nvim_buf_set_lines(buf, -2, -1, false, {})
+      vim.bo[buf].modifiable = false
+      vim.bo[buf].modified = false
     end
-    output.finish(entry, res)
-    if buf and vim.api.nvim_buf_is_valid(buf) then
-      vim.b[buf].fugitive_running = false
-      -- drop the trailing empty line left by the final newline
-      local last = vim.api.nvim_buf_get_lines(buf, -2, -1, false)[1]
-      if last == "" and vim.api.nvim_buf_line_count(buf) > 1 then
-        vim.bo[buf].modifiable = true
-        vim.api.nvim_buf_set_lines(buf, -2, -1, false, {})
-        vim.bo[buf].modifiable = false
-        vim.bo[buf].modified = false
-      end
-    end
-    if res.code ~= 0 then
-      local text = vim.trim(res.stderr)
-      local lines = vim.split(text, "\n", { plain = true })
-      local max = require("nvim-fugitive.config").get().notify.max_lines
-      local empty = buf
-        and vim.api.nvim_buf_is_valid(buf)
-        and vim.trim(table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "")) == ""
-      if empty and #lines > max then
-        -- long command errors go to the float
-        float.set(buf, vim.list_extend({ "# exit code " .. res.code }, lines))
-      else
-        if empty and buf and vim.api.nvim_buf_is_valid(buf) then
-          float.dismiss(buf)
-        end
-        notify.result(res)
-      end
-    elseif
-      buf
-      and vim.api.nvim_buf_is_valid(buf)
-      and vim.trim(table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "")) == ""
-    then
-      -- nothing to page: just close the empty float
+  end
+  local empty = is_empty(buf)
+  if res.code == 0 then
+    if empty then
       float.dismiss(buf)
     end
-  end)
-  entry = output.start(job.cmd, repo.worktree)
+    return
+  end
+  local lines = vim.split(vim.trim(res.stderr), "\n", { plain = true })
+  if empty and #lines > require("nvim-fugitive.config").get().notify.max_lines then
+    float.set(buf, vim.list_extend({ "# exit code " .. res.code }, lines))
+    return
+  end
+  if empty then
+    float.dismiss(buf)
+  end
+  notify.result(res)
+end
+
+---The pager window of a running job: titled with the command, `<C-c>`
+---cancels it, with the maps of pager buffers.
+local function open_pager(repo, args, opts, job)
   local title = "git " .. table.concat(args, " ")
   if opts.shell and opts.shell.tail ~= "" then
     title = title .. " " .. opts.shell.tail
   end
-  buf = float.show({}, {
+  local buf = require("nvim-fugitive.ui.float").show({}, {
     title = title,
     mods = opts.mods,
     window = opts.window,
@@ -346,6 +323,40 @@ function M.run_float(repo, args, opts)
   vim.b[buf].git_dir = repo.git_dir
   require("nvim-fugitive.buffers.reader").setup_pager(buf, repo)
   require("nvim-fugitive.api").event("FugitivePager", buf)
+  return buf
+end
+
+---Run a pager-type command; stream its output into the float (or a split
+---with window modifiers). `<C-c>` in the pager cancels it.
+---@param repo fugitive.Repo
+---@param args string[]
+---@param opts {mods?: string, sub?: string, window?: string, shell?: table}
+---@return fugitive.Job
+function M.run_float(repo, args, opts)
+  local ansi = require("nvim-fugitive.ui.ansi")
+  local stream = stream_into()
+  local entry
+  local job = repo:run(args, {
+    editor = true,
+    mods = opts.mods,
+    env = { MANPAGER = vim.fn.executable("col") == 1 and "col -b" or "cat" },
+    shell = opts.shell,
+    -- colours only when term-color-parser.nvim can show them
+    color = ansi.available() and M.color_keys(repo, opts.sub) or nil,
+    on_stdout = stream.on_stdout,
+  }, function(res)
+    stream.flush()
+    -- the streamed text is authoritative (with its colours, for
+    -- :FugitiveOutput); vim.system returns nil stdout when a callback
+    -- consumed it
+    if res.stdout == "" then
+      res.stdout = table.concat(stream.raw)
+    end
+    output.finish(entry, res)
+    finish_pager(stream.buf, res)
+  end)
+  entry = output.start(job.cmd, repo.worktree)
+  stream.buf = open_pager(repo, args, opts, job)
   return job
 end
 
@@ -397,6 +408,44 @@ function M.default_args(repo, args, cls)
     table.insert(out, at + i, a)
   end
   return out
+end
+
+---Run a classified command where its route sends it.
+local function run_route(repo, args, cls, opts)
+  if cls.route == "blame" then
+    return require("nvim-fugitive.buffers.blame").open({
+      flags = cls.parsed.rest,
+      mods = opts.mods,
+      repo = repo,
+    })
+  elseif routes.is_pager(cls.route) then
+    if cls.sub == "blame" and not cls.shell then
+      args = M.blame_file_args(repo, args, cls.parsed.rest)
+    end
+    return M.run_float(repo, args, { mods = opts.mods, sub = cls.sub, window = cls.route })
+  elseif cls.route == "overseer" then
+    return require("nvim-fugitive.integrations.overseer").run(
+      repo,
+      args,
+      { mods = opts.mods, on_done = opts.on_done }
+    )
+  elseif cls.route == "term" then
+    return require("nvim-fugitive.ui.terminal").run(repo, args, {
+      mods = opts.mods,
+      on_exit = function()
+        require("nvim-fugitive").changed(repo)
+      end,
+    })
+  else
+    -- "notification" and "editor": both run in the foreground with the
+    -- editor service; editor-first commands report once the editor closed.
+    -- A command the user routed here explicitly always shows its output.
+    return M.run_notify(
+      repo,
+      args,
+      { mods = opts.mods, on_done = opts.on_done, significant = cls.explicit }
+    )
+  end
 end
 
 ---Dispatch `:Git {args}`.
@@ -455,40 +504,7 @@ function M.run(args, opts)
     args = with_defaults
     cls = routes.classify(args, { aliases = aliases })
   end
-  if cls.route == "blame" then
-    return require("nvim-fugitive.buffers.blame").open({
-      flags = cls.parsed.rest,
-      mods = opts.mods,
-      repo = repo,
-    })
-  elseif routes.is_pager(cls.route) then
-    if cls.sub == "blame" and not cls.shell then
-      args = M.blame_file_args(repo, args, cls.parsed.rest)
-    end
-    return M.run_float(repo, args, { mods = opts.mods, sub = cls.sub, window = cls.route })
-  elseif cls.route == "overseer" then
-    return require("nvim-fugitive.integrations.overseer").run(
-      repo,
-      args,
-      { mods = opts.mods, on_done = opts.on_done }
-    )
-  elseif cls.route == "term" then
-    return require("nvim-fugitive.ui.terminal").run(repo, args, {
-      mods = opts.mods,
-      on_exit = function()
-        require("nvim-fugitive").changed(repo)
-      end,
-    })
-  else
-    -- "notification" and "editor": both run in the foreground with the
-    -- editor service; editor-first commands report once the editor closed.
-    -- A command the user routed here explicitly always shows its output.
-    return M.run_notify(
-      repo,
-      args,
-      { mods = opts.mods, on_done = opts.on_done, significant = cls.explicit }
-    )
-  end
+  return run_route(repo, args, cls, opts)
 end
 
 ---`:Git` with shell syntax (`argv.shell_split`): run through 'shell', routed
