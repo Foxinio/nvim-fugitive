@@ -137,6 +137,10 @@ local function load_content(repo, obj)
   return obj.path == nil and by_id(repo, obj) or by_path(repo, obj)
 end
 
+---Upstream's User event for each object type.
+local type_events =
+  { commit = "FugitiveCommit", tree = "FugitiveTree", blob = "FugitiveBlob", tag = "FugitiveTag" }
+
 ---Set up a buffer with its content: options (the index is writable), the
 ---filetype, the maps, then upstream's User events for extensions.
 local function finish_buffer(buf, repo, obj, c)
@@ -169,10 +173,8 @@ local function finish_buffer(buf, repo, obj, c)
   end
   local api = require("nvim-fugitive.api")
   api.event("FugitiveObject", buf)
-  local per_type =
-    { commit = "FugitiveCommit", tree = "FugitiveTree", blob = "FugitiveBlob", tag = "FugitiveTag" }
-  if per_type[c.ftype] then
-    api.event(per_type[c.ftype], buf)
+  if type_events[c.ftype] then
+    api.event(type_events[c.ftype], buf)
   end
 end
 

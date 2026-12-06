@@ -102,23 +102,24 @@ local function diff_target(buf, repo, lnum, line, commit)
   if not loc.path and not loc.old_path then
     return object.format(repo.git_dir, commit)
   end
+  local l
   if line:match("^%-%-%- ") or (line:sub(1, 1) == "-" and loc.hunk_line) then
     local parent = repo:rev_parse(commit .. "^")
     if not parent or not loc.old_path then
       return nil
     end
-    local l = loc.hunk_line
-      and lnum > loc.hunk_line
-      and file_line(buf, lnum, loc, loc.old_start, "+")
-    return object.format(repo.git_dir, parent, loc.old_path), l or nil
+    if loc.hunk_line and lnum > loc.hunk_line then
+      l = file_line(buf, lnum, loc, loc.old_start, "+")
+    end
+    return object.format(repo.git_dir, parent, loc.old_path), l
   end
   if not loc.path then
     return nil
   end
-  local l = loc.hunk_line
-    and lnum >= loc.hunk_line
-    and file_line(buf, lnum, loc, loc.new_start, "-")
-  return object.format(repo.git_dir, commit, loc.path), l or nil
+  if loc.hunk_line and lnum >= loc.hunk_line then
+    l = file_line(buf, lnum, loc, loc.new_start, "-")
+  end
+  return object.format(repo.git_dir, commit, loc.path), l
 end
 
 ---What the cursor line of a git-ish buffer points to.
