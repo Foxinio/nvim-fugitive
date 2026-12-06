@@ -2,7 +2,7 @@
 -- raises them when coverage rises; lower one only by hand, with the reason
 -- in the PR.
 return {
-  total = 85,
+  total = 86,
   changes = 95, -- % of the code lines a PR changes
   files = {
     ["ftplugin/fugitive.lua"] = 85,
@@ -10,7 +10,7 @@ return {
     ["lua/nvim-fugitive/buffers/blame.lua"] = 83,
     ["lua/nvim-fugitive/buffers/diffsplit.lua"] = 89,
     ["lua/nvim-fugitive/buffers/editor.lua"] = 89,
-    ["lua/nvim-fugitive/buffers/reader.lua"] = 91,
+    ["lua/nvim-fugitive/buffers/reader.lua"] = 92,
     ["lua/nvim-fugitive/buffers/reader/navigate.lua"] = 98,
     ["lua/nvim-fugitive/buffers/summary/actions/commands.lua"] = 88,
     ["lua/nvim-fugitive/buffers/summary/actions/dispatch.lua"] = 100,
@@ -29,7 +29,7 @@ return {
     ["lua/nvim-fugitive/buffers/summary/snapshot.lua"] = 97,
     ["lua/nvim-fugitive/buffers/summary/tree.lua"] = 92,
     ["lua/nvim-fugitive/cmd/argv.lua"] = 87,
-    ["lua/nvim-fugitive/cmd/browse.lua"] = 80,
+    ["lua/nvim-fugitive/cmd/browse.lua"] = 91,
     ["lua/nvim-fugitive/cmd/complete.lua"] = 71,
     ["lua/nvim-fugitive/cmd/difftool.lua"] = 83,
     ["lua/nvim-fugitive/cmd/edit.lua"] = 73,
@@ -44,12 +44,12 @@ return {
     ["lua/nvim-fugitive/discard.lua"] = 79,
     ["lua/nvim-fugitive/git/diff.lua"] = 81,
     ["lua/nvim-fugitive/git/exec.lua"] = 87,
-    ["lua/nvim-fugitive/git/repo.lua"] = 87,
+    ["lua/nvim-fugitive/git/repo.lua"] = 89,
     ["lua/nvim-fugitive/git/status.lua"] = 95,
     ["lua/nvim-fugitive/health.lua"] = 85,
     ["lua/nvim-fugitive/hunks.lua"] = 84,
     ["lua/nvim-fugitive/init.lua"] = 82,
-    ["lua/nvim-fugitive/integrations/browse/init.lua"] = 80,
+    ["lua/nvim-fugitive/integrations/browse/init.lua"] = 81,
     ["lua/nvim-fugitive/integrations/gitsigns.lua"] = 84,
     ["lua/nvim-fugitive/integrations/overseer.lua"] = 85,
     ["lua/nvim-fugitive/integrations/telescope/init.lua"] = 80,

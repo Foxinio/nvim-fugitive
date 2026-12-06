@@ -123,6 +123,256 @@ end
 ---@field range integer number of range items given (0, 1, 2)
 ---@field buf integer
 
+---The remote (from `++remote=`, a trailing `@remote`/`!remote`, or a bare
+---remote name) and the revision or path left of the argument; a URL
+---argument is returned as it is.
+---@return string? remote, string? expanded, string? url
+local function parse_arg(repo, arg)
+  local remote = arg:match("^%+%+[Gg]?i?t?[Rr]emote=(%S+)")
+  local rev = arg
+  if remote then
+    rev = arg:match("%s(%S.*)$") or ""
+  else
+    local r = arg:match("[!@](%a[%w_-]*)$")
+      or arg:match("[!@](%.git)$")
+      or arg:match("[!@](%.)$")
+      or arg:match("[!@](%.?/.*)$")
+      or arg:match("[!@](%a[%w_-]*://.-)$")
+    if r and not arg:match("@{") then
+      remote, rev = r, arg:sub(1, #arg - #r - 1)
+    else
+      remote = ""
+    end
+  end
+  local expanded = rev == "%" and "" or rev
+  if expanded:match("^%a%a+:[/\\][/\\]") and not expanded:match("^fugitive:") then
+    return nil, nil, expanded
+  end
+  local bare_remote = remote == ""
+    and expanded:match("^[^-./:^~][^:^~]*$")
+    and repo:config("remote." .. expanded .. ".url")
+  if bare_remote then
+    return expanded, ""
+  end
+  return remote, expanded
+end
+
+---What the current buffer is: an object of this repository, a work tree
+---path, a file in the git dir, or (anything else) the work tree's root.
+local function buffer_target(repo, bufname)
+  local obj = object.parse(bufname)
+  if obj and obj.git_dir == repo.git_dir then
+    if obj.commit == "" then
+      return { kind = "gitdir", rel = "index" }, ""
+    end
+    local expanded = obj.commit:match("^[0-3]$") and (":" .. (obj.path or ""))
+      or object.git_name(obj)
+    return { kind = "object", obj = obj }, expanded
+  elseif bufname ~= "" then
+    local rel = repo:rel(bufname)
+    if rel then
+      return { kind = "worktree", rel = rel, abs = bufname }, ""
+    end
+    local gd = repo.git_dir .. "/"
+    if bufname:sub(1, #gd) == gd then
+      return { kind = "gitdir", rel = bufname:sub(#gd + 1) }, ""
+    end
+  end
+  return { kind = "worktree", rel = "", abs = repo.worktree }, ""
+end
+
+---What a revision or path argument names: an object, else a work tree path.
+local function arg_target(repo, expanded)
+  local r = object.parse_rev(expanded)
+  if r and (r.kind == "rev" or r.kind == "commit" or r.kind == "stage") then
+    local url
+    if r.kind == "commit" then
+      local sha = repo:rev_parse(expanded)
+      url = sha and object.format(repo.git_dir, sha)
+    else
+      url = object.resolve(repo, expanded)
+    end
+    if url then
+      return { kind = "object", obj = object.parse(url) }
+    end
+  end
+  local abs = expanded:sub(1, 1) == "/" and expanded or repo:abs(expanded)
+  return { kind = "worktree", rel = repo:rel(abs) or expanded, abs = abs }
+end
+
+---The ref an argument starts with and whether it may stand for the commit
+---(upstream: matchlist(expanded, '^\(@{\@!\|[^:~^@]\+\)\(:\%(//\)\@!\|[~^@]\|$\)')).
+---@return string ref, boolean forbid_ref_as_commit
+local function leading_ref(expanded)
+  local m_ref, m_sep
+  local a, b = expanded:match("^([^:~^@]+)([:~^@]?)")
+  if a then
+    m_ref, m_sep = a, b
+    if expanded:sub(#a + 1, #a + 3) == "://" then
+      m_ref = nil
+    end
+  elseif expanded:match("^@") and not expanded:match("^@{") then
+    m_ref, m_sep = "@", expanded:sub(2, 2)
+  end
+  local ref = m_ref or ""
+  local forbid = ref == "" or ref == "@" or not (m_sep == ":" or m_sep == "" or m_sep == nil)
+  return ref, forbid
+end
+
+---Commit, ref, path and type of the target, as upstream works them out.
+---@return {commit: string, ref: string, path: string, typ: string, forbid: boolean}
+local function describe(repo, full, expanded)
+  local d = { commit = "", ref = "", path = "", typ = "", forbid = false }
+  if full.kind == "worktree" then
+    d.path = full.rel
+    d.typ = (d.path == "" or vim.fn.isdirectory(full.abs) == 1) and "tree" or "blob"
+    return d
+  elseif full.kind == "gitdir" then
+    d.path = ".git/" .. full.rel
+    return d
+  end
+  local obj = full.obj --[[@as fugitive.Object]]
+  local no_path = obj.path == nil or obj.path == ""
+  d.commit, d.path = obj.commit, obj.path or ""
+  if d.commit:match("^%d?$") then
+    d.commit, d.typ = "", no_path and "tree" or "blob"
+    return d
+  end
+  d.ref, d.forbid = leading_ref(expanded)
+  if no_path and not d.forbid then
+    d.typ = "ref"
+  else
+    local name = obj.commit .. (no_path and "" or (":" .. obj.path))
+    d.typ = chomp(repo, { "cat-file", "-t", name }) or (no_path and "commit" or "blob")
+  end
+  return d
+end
+
+---A path in the git dir names a ref (refs/…, *HEAD) or the repository's
+---root; the ref is then made full (refs/…), or empty for a commit id.
+local function full_ref(repo, d)
+  if d.path:match("^%.git/") then
+    d.ref = d.path:match("^%.git/(refs/[^/]+/[^/].*)$") or d.path:match("^%.git/(%w*HEAD)$") or ""
+    d.typ = d.ref == "" and "root" or "ref"
+    d.path = ""
+  end
+  if d.ref == "" or d.ref == "HEAD" or d.ref == "@" then
+    local content = io.open(repo.git_dir .. "/HEAD", "rb")
+    local head = content and content:read("*l") or ""
+    if content then
+      content:close()
+    end
+    d.ref = head:match("^ref: (.*)$") or head
+  end
+  if d.ref:match("^%x+$") and #d.ref >= 40 then
+    d.ref = ""
+  elseif d.ref ~= "" and not d.ref:match("^refs/") then
+    local ref = chomp(repo, { "rev-parse", "--symbolic-full-name", d.ref }) or ""
+    d.ref = ref:match("^refs/") and ref or ""
+  end
+end
+
+---A local branch's remote and merge branch, following a branch that tracks
+---another local branch (remote "."). When the branch itself is not on the
+---remote (or push.default is upstream), its upstream's branch, and true.
+---@return string remote, string merge, boolean moved
+local function branch_upstream(repo, remote, merge)
+  local r = repo:config("branch." .. merge .. ".remote") or ""
+  local m = (repo:config("branch." .. merge .. ".merge") or ""):sub(12)
+  if r == "." and m ~= "" then
+    local r2 = repo:config("branch." .. m .. ".remote") or ""
+    if not (r2 == "" or r2 == ".") then
+      r = r2
+      m = (repo:config("branch." .. m .. ".merge") or ""):sub(12)
+    end
+  end
+  if not (r == "" or r == ".") then
+    remote = r
+  end
+  if remote ~= "" then
+    local remote_ref = "refs/remotes/" .. remote .. "/" .. merge
+    local missing = not vim.uv.fs_stat(repo:git_path(remote_ref)) and not repo:rev_parse(remote_ref)
+    if repo:config("push.default") == "upstream" or missing then
+      return remote, m, true
+    end
+  end
+  return remote, merge, false
+end
+
+---The remote and the branch on it that the ref stands for.
+---@return string remote, string merge
+local function resolve_remote(repo, remote, d)
+  local merge, moved = "", true
+  local ref = d.ref
+  if remote ~= "" and (ref:match("^refs/remotes/[^/]+/[^/]") or ref:match("^refs/heads/[^/]")) then
+    merge = ref:match("^refs/heads/(.+)$") or ref:match("^refs/remotes/[^/]+/(.+)$")
+  elseif ref:match("^refs/remotes/[^/]+/[^/]") then
+    remote, merge = ref:match("^refs/remotes/([^/]+)/(.+)$")
+  elseif ref:match("^refs/heads/[^/]") then
+    remote, merge, moved = branch_upstream(repo, remote, ref:sub(12))
+  else
+    moved = false
+  end
+  if moved then
+    d.ref = "refs/heads/" .. merge
+  end
+  if remote == "" or remote == "." then
+    remote = remote_default(repo)
+  end
+  return remote, merge
+end
+
+---The commit (and, for a range, the lines) the URL points at: a branch or
+---tag name without a range, else the merge-base with what the remote has.
+local function pick_commit(repo, req, d, provider_ref, bufname, arg)
+  local blob_range = req.count > 0 and d.typ == "blob"
+  local line1 = blob_range and req.line1 or 0
+  local line2 = blob_range and req.count or 0
+  if d.commit ~= "" or (d.typ ~= "tree" and d.typ ~= "blob") then
+    return line1, line2
+  end
+  if req.count < 0 then
+    d.commit = d.ref:match("^refs/heads/(.*)$") or d.ref:match("^refs/tags/(.*)$") or ""
+  elseif provider_ref ~= "" then
+    local own = owner(repo, bufname)
+    d.commit = chomp(repo, { "merge-base", provider_ref, own == "" and "@" or own, "--" }) or ""
+    local full_sha = d.commit:match("^%x+$") and #d.commit >= 40
+    if line2 > 0 and arg == "" and full_sha and d.typ == "blob" then
+      line1, line2 = blame_lines(repo, d.commit, d.path, line1, line2, req.buf)
+    end
+  end
+  if d.commit == "" then
+    d.commit = repo:rev_parse(d.ref == "" and "HEAD" or d.ref) or ""
+  end
+  return line1, line2
+end
+
+---Upstream's options dict, with paths and types encoded as it does.
+---@return fugitive.BrowseOpts opts, string remote_url
+local function finish(repo, remote, d, line1, line2)
+  local rurl = remote:find(":", 1, true) and remote or remote_url(repo, remote)
+  ---@type fugitive.BrowseOpts
+  local opts = {
+    git_dir = repo.git_dir,
+    repo = { git_dir = repo.git_dir },
+    remote = rurl == "" and remote or rurl,
+    remote_name = remote,
+    commit = url_encode(d.commit),
+    path = (url_encode(d.path):gsub("%%20", " ")),
+    type = d.typ,
+    line1 = line1,
+    line2 = line2,
+  }
+  if d.path == "" and d.typ == "ref" and d.ref:match("^refs/") then
+    opts.path, opts.type = ".git/" .. url_encode(d.ref), ""
+  elseif d.path == "" and d.typ == "root" then
+    opts.path, opts.type = ".git/index", ""
+  elseif d.path ~= "" and d.typ == "tree" then
+    opts.path = opts.path:gsub("/?$", "/")
+  end
+  return opts, rurl
+end
+
 ---Build upstream's options dict.
 ---@param req fugitive.BrowseRequest
 ---@return fugitive.BrowseOpts|string|nil opts a string is a direct URL
@@ -134,264 +384,34 @@ function M.build(req)
     return nil, "not a git repository"
   end
   local arg = req.arg or ""
-  local remote
-  local rm = arg:match("^%+%+[Gg]?i?t?[Rr]emote=(%S+)")
-  if rm then
-    remote = rm
-    arg = arg:match("%s(%S.*)$") or ""
+  local remote, expanded, url = parse_arg(repo, arg)
+  if url then
+    return url
   end
-  local rev
-  if not remote then
-    -- trailing @remote / !remote
-    local r = arg:match("[!@](%a[%w_-]*)$")
-      or arg:match("[!@](%.git)$")
-      or arg:match("[!@](%.)$")
-      or arg:match("[!@](%.?/.*)$")
-      or arg:match("[!@](%a[%w_-]*://.-)$")
-    if r and not arg:match("@{") then
-      remote = r
-      rev = arg:sub(1, #arg - #r - 1)
-    else
-      remote = ""
-      rev = arg
-    end
-  else
-    rev = arg
-  end
-  local expanded = rev
-  if expanded == "%" then
-    expanded = ""
-  end
-  if expanded:match("^%a%a+:[/\\][/\\]") and not expanded:match("^fugitive:") then
-    return expanded
-  end
-  -- a bare remote name
-  if
-    remote == ""
-    and expanded:match("^[^-./:^~][^:^~]*$")
-    and repo:config("remote." .. expanded .. ".url")
-  then
-    remote = expanded
-    expanded = ""
-  end
-
+  ---@cast remote string
+  ---@cast expanded string
   local bufname = vim.bo[req.buf].buftype:match("^nofile$") and ""
     or vim.api.nvim_buf_get_name(req.buf)
-  local full -- {kind = "object", obj} | {kind = "worktree", path} | {kind = "gitdir", rel}
+  local full
   if expanded == "" then
-    local obj = object.parse(bufname)
-    if obj and obj.git_dir == repo.git_dir then
-      if obj.commit == "" then
-        full = { kind = "gitdir", rel = "index" }
-      else
-        full = { kind = "object", obj = obj }
-        expanded = object.git_name(obj)
-        if obj.commit:match("^[0-3]$") then
-          expanded = ":" .. (obj.path or "")
-        end
-      end
-    elseif bufname ~= "" then
-      local rel = repo:rel(bufname)
-      if rel then
-        full = { kind = "worktree", rel = rel, abs = bufname }
-      else
-        local gd = repo.git_dir .. "/"
-        if bufname:sub(1, #gd) == gd then
-          full = { kind = "gitdir", rel = bufname:sub(#gd + 1) }
-        end
-      end
-    end
-    if not full then
-      full = { kind = "worktree", rel = "", abs = repo.worktree }
-    end
+    full, expanded = buffer_target(repo, bufname)
   else
-    local r = object.parse_rev(expanded)
-    if r and (r.kind == "rev" or r.kind == "commit" or r.kind == "stage") then
-      local url
-      if r.kind == "commit" then
-        local sha = repo:rev_parse(expanded)
-        if sha then
-          url = object.format(repo.git_dir, sha)
-        end
-      else
-        url = object.resolve(repo, expanded)
-      end
-      if url then
-        full = { kind = "object", obj = object.parse(url) }
-      end
-    end
-    if not full then
-      -- a work tree path
-      local abs = expanded:sub(1, 1) == "/" and expanded or repo:abs(expanded)
-      full = { kind = "worktree", rel = repo:rel(abs) or expanded, abs = abs }
-    end
+    full = arg_target(repo, expanded)
   end
-
-  local commit, ref, path, typ = "", "", "", ""
-  local forbid_ref_as_commit = false
-  if full.kind == "object" then
-    local obj = full.obj --[[@as fugitive.Object]]
-    commit = obj.commit
-    path = obj.path
-    if commit:match("^%d?$") then
-      commit = ""
-      typ = (path == nil or path == "") and "tree" or "blob"
-    else
-      -- upstream: matchlist(expanded, '^\(@{\@!\|[^:~^@]\+\)\(:\%(//\)\@!\|[~^@]\|$\)')
-      local m_ref, m_sep
-      do
-        local a, b = expanded:match("^([^:~^@]+)([:~^@]?)")
-        if a then
-          m_ref, m_sep = a, b
-          local after = expanded:sub(#a + 1)
-          if after:sub(1, 3) == "://" then
-            m_ref = nil
-          end
-        elseif expanded:match("^@") and not expanded:match("^@{") then
-          m_ref, m_sep = "@", expanded:sub(2, 2)
-        end
-      end
-      ref = m_ref or ""
-      forbid_ref_as_commit = ref == ""
-        or ref == "@"
-        or not (m_sep == ":" or m_sep == "" or m_sep == nil)
-      if (path == nil or path == "") and not forbid_ref_as_commit then
-        typ = "ref"
-      else
-        local name = commit .. ((path and path ~= "") and (":" .. path) or "")
-        typ = chomp(repo, { "cat-file", "-t", name })
-          or ((path == nil or path == "") and "commit" or "blob")
-      end
-    end
-    path = path or ""
-  elseif full.kind == "worktree" then
-    path = full.rel
-    if path == "" or vim.fn.isdirectory(full.abs) == 1 then
-      typ = "tree"
-    else
-      typ = "blob"
-    end
-  else
-    path = ".git/" .. full.rel
-    typ = ""
+  local d = describe(repo, full, expanded)
+  full_ref(repo, d)
+  local merge
+  remote, merge = resolve_remote(repo, remote, d)
+  local provider_ref = (merge == "" or remote == "") and d.ref
+    or ("refs/remotes/" .. remote .. "/" .. merge)
+  if d.forbid or req.count >= 0 then
+    d.ref = ""
+    d.typ = d.typ == "ref" and "commit" or d.typ
+  elseif d.typ == "ref" and (d.ref:match("^refs/heads/[^/]") or d.ref:match("^refs/tags/[^/]")) then
+    d.commit = d.ref:match("^refs/[^/]+/(.*)$")
   end
-
-  if path:match("^%.git/") then
-    ref = path:match("^%.git/(refs/[^/]+/[^/].*)$") or path:match("^%.git/(%w*HEAD)$") or ""
-    typ = ref == "" and "root" or "ref"
-    path = ""
-  end
-  if ref == "" or ref == "HEAD" or ref == "@" then
-    local content = io.open(repo.git_dir .. "/HEAD", "rb")
-    local head = content and content:read("*l") or ""
-    if content then
-      content:close()
-    end
-    ref = head:match("^ref: (.*)$") or head
-  end
-  if ref:match("^%x+$") and #ref >= 40 then
-    ref = ""
-  elseif ref ~= "" and not ref:match("^refs/") then
-    ref = chomp(repo, { "rev-parse", "--symbolic-full-name", ref }) or ""
-    if not ref:match("^refs/") then
-      ref = ""
-    end
-  end
-
-  local merge = ""
-  if remote ~= "" and (ref:match("^refs/remotes/[^/]+/[^/]") or ref:match("^refs/heads/[^/]")) then
-    merge = ref:match("^refs/heads/(.+)$") or ref:match("^refs/remotes/[^/]+/(.+)$")
-    ref = "refs/heads/" .. merge
-  elseif ref:match("^refs/remotes/[^/]+/[^/]") then
-    remote = ref:match("^refs/remotes/([^/]+)")
-    merge = ref:match("^refs/remotes/[^/]+/(.+)$")
-    ref = "refs/heads/" .. merge
-  elseif ref:match("^refs/heads/[^/]") then
-    merge = ref:sub(12)
-    local r = repo:config("branch." .. merge .. ".remote") or ""
-    local m = (repo:config("branch." .. merge .. ".merge") or ""):sub(12)
-    if r == "." and m ~= "" then
-      local r2 = repo:config("branch." .. m .. ".remote") or ""
-      if not (r2 == "" or r2 == ".") then
-        r = r2
-        m = (repo:config("branch." .. m .. ".merge") or ""):sub(12)
-      end
-    end
-    if not (r == "" or r == ".") then
-      remote = r
-    end
-    if remote ~= "" then
-      local remote_ref = "refs/remotes/" .. remote .. "/" .. merge
-      if
-        repo:config("push.default") == "upstream"
-        or (not vim.uv.fs_stat(repo:git_path(remote_ref)) and not repo:rev_parse(remote_ref))
-      then
-        merge = m
-        ref = "refs/heads/" .. merge
-      end
-    end
-  end
-
-  if remote == "" or remote == "." then
-    remote = remote_default(repo)
-  end
-  local provider_ref
-  if merge == "" or remote == "" then
-    provider_ref = ref
-  else
-    provider_ref = "refs/remotes/" .. remote .. "/" .. merge
-  end
-  if forbid_ref_as_commit or req.count >= 0 then
-    ref = ""
-    if typ == "ref" then
-      typ = "commit"
-    end
-  elseif typ == "ref" and (ref:match("^refs/heads/[^/]") or ref:match("^refs/tags/[^/]")) then
-    commit = ref:match("^refs/[^/]+/(.*)$")
-  end
-
-  local line1 = (req.count > 0 and typ == "blob") and req.line1 or 0
-  local line2 = (req.count > 0 and typ == "blob") and req.count or 0
-  if commit == "" and (typ == "tree" or typ == "blob") then
-    if req.count < 0 then
-      commit = ref:match("^refs/heads/(.*)$") or ref:match("^refs/tags/(.*)$") or ""
-    elseif provider_ref ~= "" then
-      local own = owner(repo, bufname)
-      commit = chomp(repo, { "merge-base", provider_ref, own == "" and "@" or own, "--" }) or ""
-      if line2 > 0 and arg == "" and commit:match("^%x+$") and #commit >= 40 and typ == "blob" then
-        line1, line2 = blame_lines(repo, commit, path, line1, line2, req.buf)
-      end
-    end
-    if commit == "" then
-      commit = repo:rev_parse(ref == "" and "HEAD" or ref) or ""
-    end
-  end
-
-  local rurl = remote:find(":", 1, true) and remote or remote_url(repo, remote)
-  local raw = rurl == "" and remote or rurl
-  ---@type fugitive.BrowseOpts
-  local opts = {
-    git_dir = repo.git_dir,
-    repo = { git_dir = repo.git_dir },
-    remote = raw,
-    remote_name = remote,
-    commit = url_encode(commit),
-    path = (url_encode(path):gsub("%%20", " ")),
-    type = typ,
-    line1 = line1,
-    line2 = line2,
-  }
-  if path == "" then
-    if typ == "ref" and ref:match("^refs/") then
-      opts.path = ".git/" .. url_encode(ref)
-      opts.type = ""
-    elseif typ == "root" then
-      opts.path = ".git/index"
-      opts.type = ""
-    end
-  elseif typ == "tree" then
-    opts.path = opts.path:gsub("/?$", "/")
-  end
+  local line1, line2 = pick_commit(repo, req, d, provider_ref, bufname, arg)
+  local opts, rurl = finish(repo, remote, d, line1, line2)
   return opts, nil, rurl
 end
 
