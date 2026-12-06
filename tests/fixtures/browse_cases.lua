@@ -78,6 +78,7 @@ M.cases = {
   { "index-buffer", ":index:dir/other.txt", "", "" },
   { "index-buffer-line", ":index:dir/other.txt", "1", "" },
   { "git-dir-buffer", ".git/config", "", "" },
+  { "head-path", "", "", "@:dir/other.txt" },
 }
 
 ---The command that opens a case's buffer: :Git for ":summary", a fugitive://
