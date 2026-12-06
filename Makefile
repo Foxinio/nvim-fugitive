@@ -30,7 +30,7 @@ parity: deps
 
 # Line coverage of the plugin by the behavioural tests, with luacov:
 # integration and (when UPSTREAM is a checkout) parity, not unit tests.
-# Fails below the floor in .coverage-min.
+# Fails below a floor in .coverage-min.lua; COVERAGE_RAISE=1 raises them.
 # Report: .tests/coverage/luacov.report.out
 # COVERAGE_BASE=origin/main also writes the PR comment (coverage of changes).
 coverage: deps $(LUACOV)
@@ -39,7 +39,7 @@ coverage: deps $(LUACOV)
 	@if [ -d "$(UPSTREAM)" ]; then \
 		FUGITIVE_COVERAGE=1 UPSTREAM=$(abspath $(UPSTREAM)) FIXTURES=$(abspath tests/fixtures) $(call BUSTED,tests/parity); \
 	else echo "coverage: no $(UPSTREAM), parity tests not counted"; fi
-	COVERAGE_BASE=$(COVERAGE_BASE) $(NVIM) -l scripts/coverage.lua
+	COVERAGE_BASE=$(COVERAGE_BASE) COVERAGE_RAISE=$(COVERAGE_RAISE) $(NVIM) -l scripts/coverage.lua
 
 $(LUACOV):
 	git clone --depth 1 https://github.com/lunarmodules/luacov $(LUACOV)
