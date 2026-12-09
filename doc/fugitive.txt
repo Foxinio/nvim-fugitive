@@ -93,7 +93,8 @@ Calling setup is optional; without it the defaults below apply. >lua
     long_running = { "pull", "fetch", "push", "clone",
                      "submodule update", "lfs" },
     browse = { hosts = {}, providers = {} },  -- |fugitive-browse|
-    integrations = { telescope = true, overseer = true, gitsigns = true },
+    integrations = { telescope = true, overseer = true, gitsigns = true,
+                     which_key = true },
     summary = { window = "split", size = 0.2, log_limit = 256, tree = true,
                 compact = true, paths = "full",
                 status = { letters = false, color = { enabled = true,
@@ -1020,6 +1021,34 @@ With gitsigns installed they use its hunks. Without it fugitive compares
 the buffer (including unsaved changes) with the index itself: staging
 writes the buffer's version of the hunk to the index, resetting puts the
 index lines back into the buffer.
+
+                                                         *fugitive-which-key*
+which-key.nvim ~
+The keys of the summary, object buffers, the blame window and the pager
+get short labels in which-key ("Stage", "Reblame at parent") with git's
+icon, so they read as fugitive's. The icon comes from your icon plugin
+(mini.icons or nvim-web-devicons); without one, labels start with "git: ".
+The summary's prefixes are named groups: `c` git commit, `cz` git stash,
+`cr` git revert, `cm` git merge, `co` git checkout, `cb` git branch, `cv`
+git commit -v, `cR` git reset author, `r` git rebase, `d` git diff and `b`
+git bisect. A group shows only while a key under it is mapped.
+
+Only the keys your config leaves are labelled: a key set to `false` is not
+there, a key you add is labelled by its action, and one mapped to your own
+function reads "Custom". Keys of a file with conflict markers (|fugitive-conflicts|: `co`, `ct`,
+`cb`, `c0`, `]x`, `[x`) are hidden from
+which-key by default: they work, but stay out of the popup of your own
+files. Work-tree hunk maps are yours and left alone.
+
+`integrations.which_key` is `true` (the above), `false` (fugitive never
+calls which-key; it then lists the keys by their plain descriptions), or a
+table per buffer type, `true` to label and `false` to hide: >lua
+  require("nvim-fugitive").setup({
+    integrations = { which_key = { conflict = true, pager = false } },
+  })
+<
+Missing entries keep their defaults: summary, object, blame and pager
+labelled, conflict hidden.
 
                                                           *:FugitivePick*
 :FugitivePick [name]    Pick from git history with telescope, or

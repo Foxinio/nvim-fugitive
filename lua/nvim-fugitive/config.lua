@@ -20,7 +20,7 @@ local M = {}
 ---@field watch {enabled: boolean, debounce: integer, recheck: integer}
 ---@field long_running string[] subcommands that run as overseer tasks
 ---@field browse {hosts: table<string, string>, providers: table<string, function>}
----@field integrations {telescope: boolean, overseer: boolean, gitsigns: boolean}
+---@field integrations {telescope: boolean, overseer: boolean, gitsigns: boolean, which_key: boolean|table<string, boolean>}
 ---@field summary {window: "split"|"vsplit"|"tab"|"current", size: number|false, log_limit: integer, tree: boolean, compact: boolean, paths: "name"|"full", status: fugitive.StatusStyle, hints: boolean, target: "window-picker"|"builtin"|"upstream"}
 ---@field args table<string, string[]> default arguments per subcommand ("sub" or "sub word")
 
@@ -276,7 +276,9 @@ M.defaults = {
   watch = { enabled = true, debounce = 150, recheck = 5000 },
   long_running = { "pull", "fetch", "push", "clone", "submodule update", "lfs" },
   browse = { hosts = {}, providers = {} },
-  integrations = { telescope = true, overseer = true, gitsigns = true },
+  -- which_key: true, false, or per buffer type: true labels, false hides
+  -- ({ summary, object, blame, pager = true, conflict = false })
+  integrations = { telescope = true, overseer = true, gitsigns = true, which_key = true },
   summary = {
     window = "split",
     -- the split's share of the tab (or lines/columns); false: half

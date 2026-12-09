@@ -139,6 +139,7 @@ local function set_maps(buf, opts)
       end
     end,
   }
+  local set = {}
   for lhs, action in pairs(maps) do
     local fn = type(action) == "function" and action or actions[action]
     if fn then
@@ -148,8 +149,10 @@ local function set_maps(buf, opts)
         fn,
         { buffer = buf, nowait = true, silent = true, desc = "fugitive: " .. tostring(action) }
       )
+      table.insert(set, { lhs = lhs, name = action, modes = { "n" } })
     end
   end
+  require("nvim-fugitive.integrations.which_key").add(buf, "pager", set)
 end
 
 ---Show lines in the pager float (or a split with window modifiers).

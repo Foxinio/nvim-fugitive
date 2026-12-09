@@ -39,6 +39,7 @@ The manual is [`:help fugitive`](doc/fugitive.txt).
 | [telescope.nvim](https://github.com/nvim-telescope/telescope.nvim) | pickers (otherwise `vim.ui.select`) |
 | [overseer.nvim](https://github.com/stevearc/overseer.nvim) | pull, push, fetch & co. as tasks (otherwise background jobs) |
 | [gitsigns.nvim](https://github.com/lewis6991/gitsigns.nvim) | hunk maps, signs in `fugitive://` buffers |
+| [which-key.nvim](https://github.com/folke/which-key.nvim) | short labels and named groups for fugitive's keys, with git's icon |
 | [term-color-parser.nvim](https://github.com/Foxinio/term-color-parser.nvim) | git's colours in the float |
 | [noice.nvim](https://github.com/folke/noice.nvim) / [nvim-notify](https://github.com/rcarriga/nvim-notify) | nicer notifications (anything that renders `vim.notify`) |
 
@@ -267,7 +268,8 @@ require("nvim-fugitive").setup({
   -- :GBrowse: host -> provider name, and custom providers
   browse = { hosts = {}, providers = {} },
   -- optional plugins; each falls back gracefully when not installed
-  integrations = { telescope = true, overseer = true, gitsigns = true },
+  -- which_key: false, or per buffer type ({ conflict = true, pager = false })
+  integrations = { telescope = true, overseer = true, gitsigns = true, which_key = true },
   summary = {
     -- the summary window: "split", "vsplit", "tab" or "current"
     window = "split",

@@ -171,17 +171,17 @@ M.by_type = {
 ---Key groups, named only where a key of the group is mapped.
 M.groups = {
   summary = {
-    b = "Bisect",
-    c = "Commit & more",
-    cb = "Branch",
-    cm = "Merge",
-    co = "Checkout",
-    cr = "Revert",
-    cv = "Commit (verbose)",
-    cz = "Stash",
-    cR = "Reset author",
-    d = "Diff",
-    r = "Rebase",
+    b = "git bisect",
+    c = "git commit",
+    cb = "git branch",
+    cm = "git merge",
+    co = "git checkout",
+    cr = "git revert",
+    cv = "git commit -v",
+    cz = "git stash",
+    cR = "git reset author",
+    d = "git diff",
+    r = "git rebase",
   },
 }
 

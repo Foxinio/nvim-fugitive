@@ -14,14 +14,17 @@ local M = {}
 function M.apply(buf, buftype, actions)
   local maps = require("nvim-fugitive.config").get().maps[buftype] or {}
   local no_maps = vim.g.fugitive_no_maps and vim.g.fugitive_no_maps ~= 0
+  local set = {}
   for lhs, name in pairs(maps) do
     -- like upstream, g:fugitive_no_maps also drops the gf-style maps
     if name and not (no_maps and type(name) == "string" and name:match("^cfile_")) then
       local action = type(name) == "function" and name or actions[name]
       if action then
         local modes = type(action) == "function" and { n = action } or action --[[@as table]]
+        local entry = { lhs = lhs, name = name, modes = {} }
         for mode, fn in pairs(modes) do
           if mode == "n" or mode == "x" then
+            table.insert(entry.modes, mode)
             vim.keymap.set(mode, lhs, function()
               -- git commands it starts are the user's (:FugitiveLog)
               require("nvim-fugitive.log").user(fn)
@@ -33,9 +36,13 @@ function M.apply(buf, buftype, actions)
             })
           end
         end
+        if #entry.modes > 0 then
+          table.insert(set, entry)
+        end
       end
     end
   end
+  require("nvim-fugitive.integrations.which_key").add(buf, buftype, set)
 end
 
 ---gf-style actions for buffers whose cursor can name an object, plus the
