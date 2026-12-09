@@ -323,10 +323,10 @@ local function show(repo, lines, path, mods, top, cursor)
   end)
   vim.bo[buf].filetype = "fugitiveblame"
   highlight(buf, lines)
-  vim.api.nvim_win_set_width(
-    win,
-    M.meta_width(lines[math.min(cursor, #lines)] or lines[1] or "") + 1
-  )
+  local width = M.meta_width(lines[math.min(cursor, #lines)] or lines[1] or "") + 1
+  vim.api.nvim_win_call(win, function()
+    vim.cmd("vertical resize " .. width)
+  end)
   -- align with the file window
   vim.fn.winrestview({ topline = top, lnum = math.min(cursor, #lines) })
   vim.cmd("syncbind")
@@ -537,7 +537,7 @@ function M.actions(buf)
       local line = vim.api.nvim_get_current_line()
       local w = width_to(line, pattern)
       if w then
-        vim.api.nvim_win_set_width(0, w + 1 + delta_sign * vim.v.count)
+        vim.cmd("vertical resize " .. math.max(1, w + 1 + delta_sign * vim.v.count))
       end
     end
   end

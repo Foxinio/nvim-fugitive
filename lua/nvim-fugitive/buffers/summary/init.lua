@@ -525,11 +525,12 @@ function M.size_window(win, vertical)
       - (vim.fn.tabpagenr("$") > 1 and vim.o.showtabline > 0 and 1 or 0)
   local n = size < 1 and math.floor(total * size + 0.5) or math.floor(size)
   n = math.max(n, vertical and 20 or 10)
+  vim.api.nvim_win_call(win, function()
+    vim.cmd((vertical and "vertical resize " or "resize ") .. n)
+  end)
   if vertical then
-    vim.api.nvim_win_set_width(win, n)
     vim.wo[win].winfixwidth = true
   else
-    vim.api.nvim_win_set_height(win, n)
     vim.wo[win].winfixheight = true
   end
 end
