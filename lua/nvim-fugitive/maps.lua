@@ -9,6 +9,30 @@ local M = {}
 
 ---@alias fugitive.Action fun()|{n?: fun(), x?: fun(), desc?: string}
 
+---A summary key pressed while git changes its repo (summary.block_input):
+---ignored, unless its action only moves or views (animation_safe in the
+---summary's registry, or a gf-style cfile_ action).
+---@param buf integer
+---@param name string|function
+---@return boolean
+local function blocked(buf, name)
+  if not require("nvim-fugitive.config").get().summary.block_input then
+    return false
+  end
+  local st = require("nvim-fugitive.buffers.summary").state(buf)
+  if not (st and require("nvim-fugitive.animation").active(st.repo.git_dir)) then
+    return false
+  end
+  if type(name) ~= "string" then
+    return true
+  end
+  if name:match("^cfile_") then
+    return false
+  end
+  local entry = require("nvim-fugitive.buffers.summary.actions.dispatch").get(name)
+  return not (entry and entry.animation_safe)
+end
+
 ---@param buf integer
 ---@param buftype string key of config.maps
 ---@param actions table<string, fugitive.Action>
@@ -27,6 +51,9 @@ function M.apply(buf, buftype, actions)
           if mode == "n" or mode == "x" then
             table.insert(entry.modes, mode)
             compat.keymap(mode, lhs, function()
+              if buftype == "summary" and blocked(buf, name) then
+                return
+              end
               -- git commands it starts are the user's (:FugitiveLog)
               require("nvim-fugitive.log").user(fn)
             end, {

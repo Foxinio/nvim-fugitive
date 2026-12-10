@@ -149,6 +149,8 @@ local function summary(opts)
   status(s.status)
   vim.validate("opts.summary.hints", s.hints, "boolean", true)
   one_of("summary.target", s.target, { "window-picker", "builtin", "upstream" })
+  one_of("summary.animation", s.animation, { "simple", "none", "complex" })
+  vim.validate("opts.summary.block_input", s.block_input, "boolean", true)
 end
 
 ---output, log, watch and notify: numbers and levels.
@@ -170,6 +172,10 @@ local function limits(opts)
       "fugitive: watch.recheck must be a number of ms (0 turns it off), not "
         .. vim.inspect(recheck)
     )
+  end
+  local quiet = opts.watch and opts.watch.settle_quiet
+  if quiet ~= nil and (type(quiet) ~= "number" or quiet < 1) then
+    error("fugitive: watch.settle_quiet must be a number of ms >= 1, not " .. vim.inspect(quiet))
   end
   vim.validate("opts.notify.max_lines", opts.notify and opts.notify.max_lines, "number", true)
 end

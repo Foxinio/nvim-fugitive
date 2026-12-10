@@ -153,6 +153,9 @@ local function finish(req, done)
   end
   req.finished = true
   touch(req.state .. (done and ".done" or ".abort"))
+  if req.key ~= "global" then
+    require("nvim-fugitive.animation").resume(req.key)
+  end
   if M._active[req.key] == req then
     M._active[req.key] = nil
   end
@@ -255,6 +258,10 @@ function M.request(id, file, state)
     { id = id, file = file, state = state, key = key_of(job), written = false, finished = false }
   M._queue[req.key] = M._queue[req.key] or {}
   table.insert(M._queue[req.key], req)
+  -- git waits for the user: the repo isn't animating meanwhile
+  if req.key ~= "global" then
+    require("nvim-fugitive.animation").pause(req.key)
+  end
   vim.schedule(function()
     pump(req.key)
   end)

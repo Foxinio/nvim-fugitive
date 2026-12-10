@@ -356,10 +356,10 @@ describe(":Git routes", function()
     assert.equals("signed\n\n" .. trailer, last_message())
 
     repo:write("a", "two\n")
+    before = output.get(1)
     vim.cmd("Git! commit -am unsigned")
-    H.wait(function()
-      return last_message():match("^unsigned") ~= nil
-    end, ":Git! commit")
+    -- done, not only written: the summary ignores ce while a commit runs
+    wait_done(before)
     assert.equals("unsigned", last_message())
 
     -- ce (commit --amend --no-edit) from the summary

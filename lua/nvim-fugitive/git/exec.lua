@@ -262,6 +262,9 @@ function M.run(args, opts, cb)
   ---@type fugitive.Job
   ---@diagnostic disable-next-line: missing-fields
   local job = { cmd = cmd, done = false, editor_id = editor_id } ---@type fugitive.Job
+  -- a command that changes the repo animates it until it ends (and its own
+  -- refresh, in cb, has run)
+  local tracked = require("nvim-fugitive.animation").track(opts and opts.repo, args)
   local ok, handle = pcall(runner, cmd, sysopts, function(res)
     local r = normalize(res, cmd)
     vim.schedule(function()
@@ -274,9 +277,11 @@ function M.run(args, opts, cb)
       if cb then
         cb(r)
       end
+      tracked()
     end)
   end)
   if not ok then
+    tracked()
     local r = { code = -1, signal = 0, stdout = "", stderr = tostring(handle), cmd = cmd }
     require("nvim-fugitive.log").finish(logged, -1)
     job.done = true
@@ -338,6 +343,10 @@ function M.sync(args, opts)
   end
   local r = normalize(handle:wait(), cmd)
   log.finish(logged, r.code)
+  local animation = require("nvim-fugitive.animation")
+  if opts and opts.repo and animation.writes(args) then
+    animation.ran(opts.repo.git_dir)
+  end
   return r
 end
 

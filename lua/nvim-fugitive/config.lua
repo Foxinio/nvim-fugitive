@@ -17,11 +17,11 @@ local M = {}
 ---@field float {width: number, height: number, border: string|string[], style: string, title: boolean, title_pos: string, zindex: integer, winblend: integer}
 ---@field editor {window: "split"|"vsplit"|"tab"|"current"}
 ---@field discard {journal_size: integer}
----@field watch {enabled: boolean, debounce: integer, recheck: integer}
+---@field watch {enabled: boolean, debounce: integer, recheck: integer, settle_quiet: integer}
 ---@field long_running string[] subcommands that run as overseer tasks
 ---@field browse {hosts: table<string, string>, providers: table<string, function>}
 ---@field integrations {telescope: boolean, overseer: boolean, gitsigns: boolean, which_key: boolean|table<string, boolean>}
----@field summary {window: "split"|"vsplit"|"tab"|"current", size: number|false, log_limit: integer, tree: boolean, compact: boolean, paths: "name"|"full", status: fugitive.StatusStyle, hints: boolean, target: "window-picker"|"builtin"|"upstream"}
+---@field summary {window: "split"|"vsplit"|"tab"|"current", size: number|false, log_limit: integer, tree: boolean, compact: boolean, paths: "name"|"full", status: fugitive.StatusStyle, hints: boolean, target: "window-picker"|"builtin"|"upstream", animation: "simple"|"none"|"complex", block_input: boolean}
 ---@field args table<string, string[]> default arguments per subcommand ("sub" or "sub word")
 
 ---@type fugitive.Config
@@ -273,7 +273,7 @@ M.defaults = {
   },
   editor = { window = "split" },
   discard = { journal_size = 200 },
-  watch = { enabled = true, debounce = 150, recheck = 5000 },
+  watch = { enabled = true, debounce = 150, recheck = 5000, settle_quiet = 300 },
   long_running = { "pull", "fetch", "push", "clone", "submodule update", "lfs" },
   browse = { hosts = {}, providers = {} },
   -- which_key: true, false, or per buffer type: true labels, false hides
@@ -296,6 +296,11 @@ M.defaults = {
     -- which window <CR>/dv replace: "window-picker" (s1n7ax/nvim-window-picker,
     -- else "builtin"), "builtin" (a letter per window) or "upstream"
     target = "window-picker",
+    -- while git changes the repo (a rebase, a merge): "simple" shows each
+    -- state, "none" only the last one, "complex" also spins a circle by the title
+    animation = "simple",
+    -- meanwhile ignore keys that change something (moving and viewing work)
+    block_input = true,
   },
   -- default arguments per subcommand ("sub" or "sub word"), added right
   -- after it, e.g. { commit = { "--signoff" } }; not for :Git!

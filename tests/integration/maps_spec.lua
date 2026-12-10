@@ -230,8 +230,12 @@ describe("summary maps (M2 and extras)", function()
     local st = summary.state(buf)
     local tick = st.tick
     H.feed("X")
+    -- the discard done, not only shown: keys wait while its checkout runs
     H.wait(function()
-      return st.tick > tick and H.find_line("^Discarded: a", buf) ~= nil
+      return st.tick > tick
+        and H.find_line("^Discarded: a", buf) ~= nil
+        and repo:read("a") == "a\n"
+        and not require("nvim-fugitive.animation").active(st.repo.git_dir)
     end)
     goto_line("^Discarded: a")
     H.feed("u")
