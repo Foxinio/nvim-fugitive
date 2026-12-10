@@ -13,7 +13,7 @@ GITSIGNS  := $(DEPS)/gitsigns.nvim
 LUACOV    := $(DEPS)/luacov
 INIT    := tests/minimal_init.lua
 BUSTED   = $(call BUSTED_WITH,$(NVIM),$(1))
-BUSTED_WITH = $(1) --headless --noplugin -u $(INIT) -c "PlenaryBustedDirectory $(2) {minimal_init = '$(INIT)', sequential = true, timeout = 60000}"
+BUSTED_WITH = sh scripts/test.sh $(1) $(INIT) $(2)
 
 .PHONY: test unit integration parity coverage style lint format deps clean
 

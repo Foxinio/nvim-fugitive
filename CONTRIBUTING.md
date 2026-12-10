@@ -15,7 +15,7 @@ version, newer releases format differently),
 ## Make targets
 
 ```sh
-make test     # unit + integration suites (plenary-busted, headless)
+make test     # unit + integration suites (plenary-busted, headless, one Neovim per file via scripts/test.sh)
 make unit     # tests/unit only: pure modules, no buffers
 make integration
 make parity   # compare with upstream vim-fugitive: UPSTREAM=../vim-fugitive
