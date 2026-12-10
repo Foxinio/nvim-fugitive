@@ -16,21 +16,6 @@ function M.at(st, lnum)
   return i and i.item
 end
 
----The distinct items of lines l1..l2, in order.
----@param st fugitive.SummaryState
----@return fugitive.LineInfo[]
-function M.in_range(st, l1, l2)
-  local out, seen = {}, {}
-  for l = l1, l2 do
-    local it = M.at(st, l)
-    if it and not seen[it] then
-      seen[it] = true
-      table.insert(out, it)
-    end
-  end
-  return out
-end
-
 ---The item that folds or opens for `item`: itself (a directory, file,
 ---commit or stash), or the file (commit, stash) a hunk is part of.
 ---@param item fugitive.LineInfo?

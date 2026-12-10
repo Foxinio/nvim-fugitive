@@ -159,7 +159,7 @@ end
 ---FugitivePath(url, prefix[, dir]).
 function M.path(url, prefix, arg)
   local real = M.real(url)
-  if prefix == nil then
+  if prefix == nil or prefix == vim.NIL then
     return real
   end
   local r = M.repo_of(arg) or repo_mod.find(real)

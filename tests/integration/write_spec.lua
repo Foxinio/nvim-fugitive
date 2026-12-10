@@ -155,4 +155,82 @@ describe(":Gread / :Gwrite / :Gwq", function()
     assert.equals("theirs\n", repo:read("c"))
     assert.equals("M  c\n", repo:status())
   end)
+
+  it(":Gread refuses non-blobs and unmodifiable buffers, and inserts after a range", function()
+    local repo = H.repo({ files = { a = "a\n", b = "b\n", ["d/x"] = "x\n" } })
+    vim.cmd("cd " .. repo.root)
+    vim.cmd("edit a")
+    vim.cmd("Gread HEAD^{tree}")
+    vim.cmd("Gread HEAD:d")
+    vim.cmd("Gread :/no-such-message")
+    vim.cmd("Gread no-such-file")
+    vim.cmd("1Gread :b")
+    assert.same({ "a", "b" }, H.lines(0))
+    vim.bo.modifiable = false
+    vim.cmd("Gread :b")
+    vim.bo.modifiable = true
+    local msgs = table.concat(
+      vim.tbl_map(function(e)
+        return e.msg
+      end, log),
+      "\n"
+    )
+    assert.truthy(msgs:match("not a file"))
+    assert.truthy(msgs:match("not a blob"))
+    assert.truthy(msgs:match("cannot read"))
+    assert.truthy(msgs:match("not modifiable"))
+  end)
+
+  it(":Gwrite refuses bad destinations and reloads other buffers of the file", function()
+    local repo = H.repo({ files = { a = "a\n", b = "b\n" } })
+    vim.cmd("cd " .. repo.root)
+    vim.cmd("edit " .. vim.fn.fnameescape(url(repo, repo:rev("HEAD"), "a")))
+    vim.cmd("Gwrite HEAD:b")
+    vim.cmd("Gwrite /tmp")
+    vim.cmd("Gwrite :/no-such-message")
+    -- writing the commit's a over b: b's open buffer and index buffer reload
+    vim.cmd("split b")
+    local bbuf = vim.api.nvim_get_current_buf()
+    vim.cmd("split " .. vim.fn.fnameescape(url(repo, "0", "b")))
+    local ibuf = vim.api.nvim_get_current_buf()
+    vim.cmd("wincmd b")
+    vim.cmd("edit " .. vim.fn.fnameescape(url(repo, repo:rev("HEAD"), "a")))
+    vim.cmd("Gwrite b")
+    assert.same({ "a" }, H.lines(bbuf))
+    assert.same({ "a" }, H.lines(ibuf))
+    assert.equals("a\n", repo:git("show", ":b"))
+    -- a scratch buffer is nothing to write
+    vim.cmd("enew")
+    vim.cmd("Gwrite")
+    -- :Gwq stays when the write fails
+    local wins = #vim.api.nvim_list_wins()
+    vim.cmd("Gwq")
+    assert.equals(wins, #vim.api.nvim_list_wins())
+    local msgs = table.concat(
+      vim.tbl_map(function(e)
+        return e.msg
+      end, log),
+      "\n"
+    )
+    assert.truthy(msgs:match("can only write to the work tree or the index"))
+    assert.truthy(msgs:match("not in the work tree"))
+    assert.truthy(msgs:match("nothing to write"))
+  end)
+
+  it(":Gwrite reports a failing write and a failing git add", function()
+    local repo = H.repo({ files = { a = "a\n" } })
+    vim.cmd("cd " .. repo.root)
+    vim.cmd("edit a")
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, { "A" })
+    vim.bo.readonly = true
+    vim.cmd("Gwrite")
+    vim.bo.readonly = false
+    assert.truthy(log[#log].msg:match("E45"))
+    -- git add fails while another process holds the index lock
+    local lock = repo.root .. "/.git/index.lock"
+    vim.fn.writefile({}, lock)
+    vim.cmd("Gwrite")
+    vim.fn.delete(lock)
+    assert.truthy(log[#log].msg:match("index.lock"))
+  end)
 end)

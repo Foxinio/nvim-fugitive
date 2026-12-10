@@ -481,6 +481,62 @@ for _, look in ipairs(looks) do
       assert.equals("@@ -1 +1 @@", vim.api.nvim_get_current_line())
     end)
 
+    it("navigates with [/ [[ ][ [] ]c [c and i over several files", function()
+      local repo = H.repo({ files = { ["a"] = "a\n", ["b"] = "b\n", ["c"] = "c\n" } })
+      repo:write("a", "A\n")
+      repo:write("b", "B\n")
+      repo:write("c", "C\n")
+      repo:git("add", "c")
+      local buf = open(repo)
+      local st = summary.state(buf)
+      local function kind()
+        return st.info[vim.fn.line(".")].kind
+      end
+      goto_line("^M b")
+      H.feed("[/")
+      assert.equals("M a", vim.api.nvim_get_current_line())
+      H.feed("[[")
+      assert.equals("Unstaged (2)", vim.api.nvim_get_current_line())
+      H.feed("][")
+      assert.equals("M b", vim.api.nvim_get_current_line())
+      H.feed("][")
+      assert.equals("M c", vim.api.nvim_get_current_line())
+      H.feed("[]")
+      assert.equals("M b", vim.api.nvim_get_current_line())
+      -- ]c on a folded file opens it and lands on its hunk; [c goes back
+      goto_line("^M a")
+      after(buf, function()
+        H.feed("]c")
+      end)
+      assert.equals("hunk", kind())
+      goto_line("^M b")
+      H.feed("[c")
+      assert.equals("hunk", kind())
+      assert.equals("a", st.info[vim.fn.line(".")].entry.path)
+      -- fold a again for 2i
+      goto_line("^M a")
+      after(buf, function()
+        H.feed("=")
+      end)
+      -- 2i: through a's hunk, then opens b and stops on its hunk
+      goto_line("^M a")
+      after(buf, function()
+        H.feed("2i")
+      end)
+      H.wait(function()
+        return not st.running
+      end, "summary idle")
+      assert.equals("hunk", kind())
+      local hunk_of_b = st.info[vim.fn.line(".")].entry.path
+      assert.equals("b", hunk_of_b)
+      -- in a diff window, ]c is the built-in hunk motion
+      vim.wo.diff = true
+      local l = vim.fn.line(".")
+      H.feed("]c")
+      vim.wo.diff = false
+      assert.is_true(vim.fn.line(".") >= l)
+    end)
+
     it("opens files, index versions and commits with <CR>", function()
       local repo = H.repo({ files = { ["a"] = "a\n" } })
       repo:write("a", "A\n")
