@@ -158,37 +158,26 @@ end
 ---@param buf integer
 ---@param on boolean
 function M.spinner(buf, on)
-  local spin = M._spinning[buf]
-  if not on then
-    if spin then
-      M._spinning[buf] = nil
-      spin.timer:stop()
-      spin.timer:close()
-      if vim.api.nvim_buf_is_valid(buf) then
-        M.title(buf)
-      end
-    end
-    return
+  local old = M._spinning[buf]
+  if old then
+    M._spinning[buf] = nil
+    old.timer:stop()
+    old.timer:close()
   end
-  if spin then
-    return
-  end
-  M.define_highlights()
-  spin = { frame = 1, timer = assert(vim.uv.new_timer()) }
-  M._spinning[buf] = spin
-  spin.timer:start(SPIN_MS, SPIN_MS, function()
-    vim.schedule(function()
-      if M._spinning[buf] ~= spin then
-        return
-      end
-      if not vim.api.nvim_buf_is_valid(buf) then
-        M.spinner(buf, false)
-        return
-      end
-      spin.frame = spin.frame % #M.spinner_frames + 1
-      M.title(buf)
+  if on then
+    M.define_highlights()
+    local spin = { frame = 1, timer = assert(vim.uv.new_timer()) }
+    M._spinning[buf] = spin
+    spin.timer:start(SPIN_MS, SPIN_MS, function()
+      vim.schedule(function()
+        if M._spinning[buf] == spin then
+          spin.frame = spin.frame % #M.spinner_frames + 1
+          M.title(buf)
+        end
+      end)
     end)
-  end)
+  end
+  -- (a wiped buffer stopped it first: BufWipeout)
   M.title(buf)
 end
 

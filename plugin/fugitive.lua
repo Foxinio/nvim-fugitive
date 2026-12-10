@@ -377,9 +377,6 @@ vim.api.nvim_create_autocmd("VimLeavePre", {
     if package.loaded["nvim-fugitive.integrations.overseer"] then
       require("nvim-fugitive.integrations.overseer").cancel_all()
     end
-    if package.loaded["nvim-fugitive.animation"] then
-      require("nvim-fugitive.animation").reset()
-    end
   end,
 })
 

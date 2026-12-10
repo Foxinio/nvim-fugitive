@@ -355,10 +355,8 @@ function M.setup_buffer(buf, repo)
   vim.api.nvim_create_autocmd("User", {
     group = group,
     pattern = { "FugitiveAnimationStart", "FugitiveAnimationEnd" },
+    -- (BufWipeout deletes the group: buf is valid here)
     callback = function(ev)
-      if not vim.api.nvim_buf_is_valid(buf) then
-        return true
-      end
       if not (ev.data and ev.data.git_dir == repo.git_dir) then
         return
       end

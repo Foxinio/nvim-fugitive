@@ -215,11 +215,6 @@ function M.finish(git_dir, changes)
   if changes then
     s.commands = math.max(0, s.commands - 1)
   end
-  -- what the watcher saw meanwhile was this command's own doing (a read,
-  -- like the summary's own status, leaves someone else's animation running)
-  if changes and s.commands == 0 and s.quiet then
-    s.quiet:stop()
-  end
   M.update(git_dir)
 end
 
