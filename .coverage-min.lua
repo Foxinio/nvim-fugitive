@@ -59,7 +59,7 @@ return {
     ["lua/nvim-fugitive/integrations/which_key.lua"] = 96,
     ["lua/nvim-fugitive/integrations/which_key/labels.lua"] = 99,
     ["lua/nvim-fugitive/log.lua"] = 86,
-    ["lua/nvim-fugitive/maps.lua"] = 92,
+    ["lua/nvim-fugitive/maps.lua"] = 93,
     ["lua/nvim-fugitive/object.lua"] = 83,
     ["lua/nvim-fugitive/ui/ansi.lua"] = 95,
     ["lua/nvim-fugitive/ui/float.lua"] = 90,
