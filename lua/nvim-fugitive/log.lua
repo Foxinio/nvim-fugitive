@@ -6,6 +6,7 @@
 ---refresh, the watcher, completion, the statusline. Only the command line,
 ---its duration and its exit code are kept; output lives in ui/output.lua.
 
+local compat = require("nvim-fugitive.compat")
 local M = {}
 
 ---@class fugitive.LogEntry
@@ -150,7 +151,7 @@ function M.show(level, mods)
     end
   end
   local function map(lhs, fn)
-    vim.keymap.set("n", lhs, fn, { buffer = buf, nowait = true, silent = true })
+    compat.keymap("n", lhs, fn, { buffer = buf, nowait = true, silent = true })
   end
   map("a", function()
     level = level == "all" and "user" or "all"
@@ -172,7 +173,7 @@ function M.show(level, mods)
   M.listen(buf, function()
     vim.schedule(draw)
   end)
-  vim.api.nvim_create_autocmd("BufWipeout", {
+  compat.autocmd("BufWipeout", {
     buffer = buf,
     once = true,
     callback = function()

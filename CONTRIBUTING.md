@@ -195,5 +195,12 @@ same comment on every push. To see it locally:
 
 Small commits, one topic each, with tests and `doc/fugitive.txt` updated in
 the same commit. `make test` and `make lint` must pass. CI runs the suites
-on Neovim stable and nightly (Linux), a job pinned to git 2.40,
-the parity harness, coverage and lint.
+on the newest patch release of Neovim 0.11, 0.12 and 0.13, and on nightly
+(Linux); a job pinned to git 2.40; the parity harness; coverage, which runs
+the integration suite on both 0.11 and 0.13; and lint, against both the 0.11
+and the 0.13 runtime.
+
+Code that differs between Neovim releases goes through
+`lua/nvim-fugitive/compat.lua`: buffer-local maps (`compat.keymap`),
+autocmds with a buffer (`compat.autocmd`), window sizes (`compat.resize`) and
+`compat.text_diff`. Add new cases there, picked once at load by feature.
