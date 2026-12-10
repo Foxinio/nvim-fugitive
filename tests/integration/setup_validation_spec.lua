@@ -58,6 +58,17 @@ describe("setup{} refuses bad options", function()
     { "log.size below 1", { log = { size = 0 } }, "log.size must be" },
     { "an unknown log.level", { log = { level = "x" } }, "log.level must be" },
     { "a negative watch.recheck", { watch = { recheck = -1 } }, "watch.recheck must be" },
+    {
+      "an unknown summary.animation",
+      { summary = { animation = "fancy" } },
+      "summary.animation must be",
+    },
+    { "summary.block_input not a boolean", { summary = { block_input = 1 } }, "block_input" },
+    {
+      "watch.settle_quiet below 1",
+      { watch = { settle_quiet = 0 } },
+      "watch.settle_quiet must be",
+    },
     { "notify.max_lines not a number", { notify = { max_lines = "x" } }, "notify.max_lines" },
   }
   for _, c in ipairs(cases) do

@@ -89,7 +89,8 @@ Calling setup is optional; without it the defaults below apply. >lua
     float = { width = 0.9, height = 0.85, border = "rounded" },
     editor = { window = "split" },      -- "split", "vsplit", "tab", "current"
     discard = { journal_size = 200 },
-    watch = { enabled = true, debounce = 150, recheck = 5000 },
+    watch = { enabled = true, debounce = 150, recheck = 5000,
+              settle_quiet = 300 },     -- |fugitive-summary-animation|
     long_running = { "pull", "fetch", "push", "clone",
                      "submodule update", "lfs" },
     browse = { hosts = {}, providers = {} },  -- |fugitive-browse|
@@ -98,7 +99,8 @@ Calling setup is optional; without it the defaults below apply. >lua
     summary = { window = "split", size = 0.2, log_limit = 256, tree = true,
                 compact = true, paths = "full",
                 status = { letters = false, color = { enabled = true,
-                           from = "name", to = "line" } } },
+                           from = "name", to = "line" } },
+                animation = "simple", block_input = true },
                                         -- |fugitive-summary-tree|
     args = {},                          -- |fugitive-args|
   })
@@ -387,6 +389,30 @@ section: it moves on to the next file of the section they left, else the
 previous one, else (the section is empty now) the first file of the next
 section the files do not land in. Whole files that move are folded.
 
+                                                *fugitive-summary-animation*
+While git changes the repository, during a rebase, a merge or a commit, the
+summary can show each state it passes through: an animation. The repository
+counts as changing while a command fugitive runs that changes it (commit,
+rebase, merge, cherry-pick, revert, am, reset, checkout, switch, stash,
+pull, apply, restore, bisect) is running, while changes made outside Neovim
+keep arriving less than `watch.settle_quiet` ms (300) apart, and while
+`.git/index.lock` exists. It doesn't count while git waits for you in
+fugitive's editor (a commit message, a rebase todo), or once a rebase stops
+on a conflict.
+
+`summary.animation` picks what you see meanwhile: "simple" re-renders each
+state, "none" holds the summary until the change is done and renders once,
+and "complex" re-renders each state with a coloured circle spinning to the
+right of the "(nvim-fugitive)" title (FugitiveSpinner1 to FugitiveSpinner4,
+linked to the Diagnostic colours).
+
+With `summary.block_input` (default true), keys that would change something
+are ignored silently meanwhile, so they can't act on a state that is about
+to go. Moving and viewing still work: the jumps between items, hunks, files
+and sections (( ) [[ ]] and the like), = < > and <BS>, the open keys, the d
+diff keys, czv, g? and gq, and Vim's own keys. Your own function maps count
+as changing something.
+
                                                      *fugitive-summary-tree*
 The files of the Unmerged, Untracked, Unstaged and Staged sections show as
 a directory tree. With the default `compact`, a directory gets its own line
@@ -482,6 +508,12 @@ The `summary` options (|fugitive-config|):
               (|fugitive-summary-target|): "window-picker" (default),
               "builtin" or "upstream". The upstream key preset makes it
               "upstream" unless you set it.
+  animation   What the summary shows while git changes the repository
+              (|fugitive-summary-animation|): "simple" (default), each
+              state it passes through; "none", only the last one;
+              "complex", each state and a spinning circle by the title.
+  block_input true (default): while git changes the repository, keys
+              that change something are ignored; false: every key works.
 
 The status colours come from your colorscheme: each file name's
 background is the colour your inline diffs use for the same kind of change,
@@ -1068,6 +1100,10 @@ and `blame_line`.
 User FugitiveChanged      After any change made through fugitive and when
                           the watcher sees a change on disk. `data.git_dir`
                           names the repository.
+User FugitiveAnimationStart
+User FugitiveAnimationEnd Git started or stopped changing the repository
+                          (|fugitive-summary-animation|); `data.git_dir`
+                          names it.
 User FugitiveEditor       An editor buffer was opened (`data.buf`).
 User FugitiveSummaryRendered
                           A summary buffer was redrawn (`data.buf`).

@@ -13,6 +13,15 @@ local fold = require("nvim-fugitive.buffers.summary.fold")
 
 local M = {}
 
+---summary.animation = "none" and git is changing the repo: hold renders
+---until the animation ends (User FugitiveAnimationEnd renders once).
+---@param repo fugitive.Repo
+---@return boolean
+local function held(repo)
+  return require("nvim-fugitive.config").get().summary.animation == "none"
+    and require("nvim-fugitive.animation").active(repo.git_dir)
+end
+
 ---@class fugitive.SummaryState
 ---@field repo fugitive.Repo
 ---@field info fugitive.LineInfo[]
@@ -338,7 +347,28 @@ function M.setup_buffer(buf, repo)
         return true
       end
       local gd = ev.data and ev.data.git_dir
-      if gd == nil or gd == repo.git_dir or gd == repo.common_dir then
+      if (gd == nil or gd == repo.git_dir or gd == repo.common_dir) and not held(repo) then
+        M.refresh(buf)
+      end
+    end,
+  })
+  vim.api.nvim_create_autocmd("User", {
+    group = group,
+    pattern = { "FugitiveAnimationStart", "FugitiveAnimationEnd" },
+    callback = function(ev)
+      if not vim.api.nvim_buf_is_valid(buf) then
+        return true
+      end
+      if not (ev.data and ev.data.git_dir == repo.git_dir) then
+        return
+      end
+      local mode = require("nvim-fugitive.config").get().summary.animation
+      local started = ev.match == "FugitiveAnimationStart"
+      if mode == "complex" then
+        require("nvim-fugitive.buffers.summary.highlight").spinner(buf, started)
+      elseif mode == "none" and not started then
+        -- the one render of what the animation left
+        require("nvim-fugitive.git.repo").invalidate(repo.git_dir)
         M.refresh(buf)
       end
     end,
@@ -354,7 +384,9 @@ function M.setup_buffer(buf, repo)
     group = group,
     buffer = buf,
     callback = function()
-      M.refresh(buf)
+      if not held(repo) then
+        M.refresh(buf)
+      end
     end,
   })
   compat.autocmd("BufWinEnter", {
@@ -370,6 +402,7 @@ function M.setup_buffer(buf, repo)
     buffer = buf,
     callback = function()
       M._state[buf] = nil
+      require("nvim-fugitive.buffers.summary.highlight").spinner(buf, false)
       require("nvim-fugitive.watch").unwatch(repo.git_dir)
       pcall(vim.api.nvim_del_augroup_by_id, group)
     end,

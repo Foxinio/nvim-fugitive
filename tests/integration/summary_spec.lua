@@ -97,7 +97,7 @@ for _, look in ipairs(looks) do
         "M b.txt",
         "R old.txt -> renamed.txt",
       }, H.lines(buf))
-      local ns = vim.api.nvim_get_namespaces().fugitive_summary
+      local ns = vim.api.nvim_get_namespaces().fugitive_summary_title
       local marks = vim.api.nvim_buf_get_extmarks(buf, ns, { 0, 0 }, { 0, -1 }, { details = true })
       assert.equals(1, #marks)
       assert.same({ { { "(nvim-fugitive)", "Comment" } } }, marks[1][4].virt_lines)

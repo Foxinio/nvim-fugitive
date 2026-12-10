@@ -262,8 +262,9 @@ require("nvim-fugitive").setup({
   discard = { journal_size = 200 },
   -- refresh the summary when .git changes on disk (debounce in ms); while a
   -- summary is on screen, also recheck every `recheck` ms for a change the
-  -- filesystem events missed (0: never)
-  watch = { enabled = true, debounce = 150, recheck = 5000 },
+  -- filesystem events missed (0: never); changes made outside Neovim less
+  -- than `settle_quiet` ms apart count as one (:h fugitive-summary-animation)
+  watch = { enabled = true, debounce = 150, recheck = 5000, settle_quiet = 300 },
   -- subcommands run as overseer tasks (or background jobs without overseer)
   long_running = { "pull", "fetch", "push", "clone", "submodule update", "lfs" },
   -- :GBrowse: host -> provider name, and custom providers
@@ -305,6 +306,11 @@ require("nvim-fugitive").setup({
     -- optional; "builtin" without it), "builtin" (a letter per window), or
     -- "upstream" (the upstream key preset's default)
     target = "window-picker",
+    -- while git changes the repo (a rebase, a merge): "simple" shows each
+    -- state, "none" only the last, "complex" also spins a circle by the title
+    animation = "simple",
+    -- meanwhile ignore keys that change something; moving and viewing work
+    block_input = true,
   },
   -- default arguments per subcommand ("sub" or "sub word"), added right
   -- after it for every command fugitive runs except :Git! (typed commands,

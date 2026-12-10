@@ -7,6 +7,8 @@
 local M = {}
 
 local ns = vim.api.nvim_create_namespace("fugitive_summary")
+-- the title alone: the spinner redraws it without the other marks
+local ns_title = vim.api.nvim_create_namespace("fugitive_summary_title")
 
 ---Colours of `status.color`, by status letter; each is a
 ---highlight group the user (or a colorscheme) can override.
@@ -28,6 +30,9 @@ function M.define_highlights()
   require("nvim-fugitive.buffers.summary.colors").setup()
   vim.api.nvim_set_hl(0, "FugitiveDirectory", { link = "Directory", default = true })
   vim.api.nvim_set_hl(0, "FugitiveFoldMarker", { link = "Special", default = true })
+  for i, link in ipairs(M.spinner_links) do
+    vim.api.nvim_set_hl(0, "FugitiveSpinner" .. i, { link = link, default = true })
+  end
 end
 
 ---The colour group of a file line in the colour style.
@@ -122,6 +127,71 @@ function M.show_title(buf)
   end
 end
 
+---summary.animation = "complex": the frames of the circle by the title,
+---each in its own colour (FugitiveSpinner1…4, links a colorscheme or the
+---user can override).
+M.spinner_frames = { "◐", "◓", "◑", "◒" }
+M.spinner_links = { "DiagnosticInfo", "DiagnosticOk", "DiagnosticWarn", "DiagnosticHint" }
+local SPIN_MS = 100
+
+---@type table<integer, {frame: integer, timer: uv.uv_timer_t}>
+M._spinning = {}
+
+---The title, on a virtual line above the first (the cursor never lands on
+---it, and it can't be selected), with the spinner's frame while it spins.
+---@param buf integer
+function M.title(buf)
+  local chunks = { { "(nvim-fugitive)", "Comment" } }
+  local spin = M._spinning[buf]
+  if spin then
+    table.insert(chunks, { " " })
+    table.insert(chunks, { M.spinner_frames[spin.frame], "FugitiveSpinner" .. spin.frame })
+  end
+  pcall(vim.api.nvim_buf_set_extmark, buf, ns_title, 0, 0, {
+    id = 1,
+    virt_lines = { chunks },
+    virt_lines_above = true,
+  })
+end
+
+---Start (`on`) or stop the spinner of a summary buffer.
+---@param buf integer
+---@param on boolean
+function M.spinner(buf, on)
+  local spin = M._spinning[buf]
+  if not on then
+    if spin then
+      M._spinning[buf] = nil
+      spin.timer:stop()
+      spin.timer:close()
+      if vim.api.nvim_buf_is_valid(buf) then
+        M.title(buf)
+      end
+    end
+    return
+  end
+  if spin then
+    return
+  end
+  M.define_highlights()
+  spin = { frame = 1, timer = assert(vim.uv.new_timer()) }
+  M._spinning[buf] = spin
+  spin.timer:start(SPIN_MS, SPIN_MS, function()
+    vim.schedule(function()
+      if M._spinning[buf] ~= spin then
+        return
+      end
+      if not vim.api.nvim_buf_is_valid(buf) then
+        M.spinner(buf, false)
+        return
+      end
+      spin.frame = spin.frame % #M.spinner_frames + 1
+      M.title(buf)
+    end)
+  end)
+  M.title(buf)
+end
+
 local function mark(buf, lnum, col, opts)
   pcall(vim.api.nvim_buf_set_extmark, buf, ns, lnum - 1, col, opts)
 end
@@ -180,11 +250,7 @@ function M.apply(buf, info)
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   M.define_highlights()
   local color = require("nvim-fugitive.config").get().summary.status.color
-  -- the title, on a virtual line above the first: the cursor never lands on it
-  vim.api.nvim_buf_set_extmark(buf, ns, 0, 0, {
-    virt_lines = { { { "(nvim-fugitive)", "Comment" } } },
-    virt_lines_above = true,
-  })
+  M.title(buf)
   M.show_title(buf)
   local keys = M.hint_keys()
   for lnum, i in ipairs(info) do

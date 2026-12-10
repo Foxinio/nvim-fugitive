@@ -45,6 +45,7 @@ end
 ---@field run? fun(ctx: fugitive.ActionCtx)
 ---@field hint? table<string, {[1]: string, [2]: integer}> section -> { word, position }
 ---@field on? table<string, fugitive.SectionEntry> per-section action: where it works
+---@field animation_safe? boolean only moves or views: works while git changes the repo (summary.block_input)
 
 ---Actions that also work on a visual selection.
 local visual = setmetatable({}, { __mode = "k" })
@@ -195,6 +196,7 @@ M.list = {
   },
   {
     name = "inline_toggle",
+    animation_safe = true,
     desc = "Toggle the inline diff, directory or listing",
     run = nx(function(b, v)
       A.inline(b, "toggle", v)
@@ -202,6 +204,7 @@ M.list = {
   },
   {
     name = "inline_show",
+    animation_safe = true,
     desc = "Show the inline diff, directory or listing",
     run = nx(function(b, v)
       A.inline(b, "show", v)
@@ -209,6 +212,7 @@ M.list = {
   },
   {
     name = "inline_hide",
+    animation_safe = true,
     desc = "Hide the inline diff, directory or listing",
     run = nx(function(b, v)
       A.inline(b, "hide", v)
@@ -216,6 +220,7 @@ M.list = {
   },
   {
     name = "fold_dir",
+    animation_safe = true,
     desc = "Fold the directory around the cursor, or close the diff",
     run = nx(A.fold_dir),
   },
@@ -232,141 +237,169 @@ M.list = {
   },
   {
     name = "open_exclude",
+    animation_safe = true,
     desc = "Open .git/info/exclude (with a count, .gitignore)",
     run = n(A.open_exclude),
   },
   {
     name = "open",
+    animation_safe = true,
     desc = "Open the file, commit or stash",
     run = n(A.open, "edit"),
   },
   {
     name = "open_split",
+    animation_safe = true,
     desc = "Open in a split",
     run = n(A.open, "split"),
   },
   {
     name = "open_vsplit",
+    animation_safe = true,
     desc = "Open in a vertical split",
     run = n(A.open, "vsplit"),
   },
   {
     name = "open_left",
+    animation_safe = true,
     desc = "Split the chosen window vertically, the file on the left",
     run = n(A.open, "left"),
   },
   {
     name = "open_above",
+    animation_safe = true,
     desc = "Split the chosen window, the file on top",
     run = n(A.open, "above"),
   },
   {
     name = "open_tab",
+    animation_safe = true,
     desc = "Open in a tab",
     run = n(A.open, "tab"),
   },
   {
     name = "open_preview",
+    animation_safe = true,
     desc = "Open in the preview window",
     run = n(A.open, "pedit"),
   },
   {
     name = "open_float",
+    animation_safe = true,
     desc = "Open in a float",
     run = n(A.open, "float"),
   },
   {
     name = "prev_item",
+    animation_safe = true,
     desc = "Previous file, directory, hunk or commit",
     run = n(A.prev_item),
   },
   {
     name = "next_item",
+    animation_safe = true,
     desc = "Next file, directory, hunk or commit",
     run = n(A.next_item),
   },
   {
     name = "prev_hunk",
+    animation_safe = true,
     desc = "Previous hunk",
     run = n(A.next_hunk, -1),
   },
   {
     name = "next_hunk",
+    animation_safe = true,
     desc = "Next hunk (opening the file's diff)",
     run = n(A.next_hunk, 1),
   },
   {
     name = "next_expanded_hunk",
+    animation_safe = true,
     desc = "Next file or hunk, opening diffs on the way",
     run = n(A.next_expanded_hunk),
   },
   {
     name = "prev_file",
+    animation_safe = true,
     desc = "Previous file",
     run = n(A.prev_file),
   },
   {
     name = "next_file",
+    animation_safe = true,
     desc = "Next file",
     run = n(A.next_file),
   },
   {
     name = "prev_section",
+    animation_safe = true,
     desc = "Previous section",
     run = n(A.prev_section),
   },
   {
     name = "next_section",
+    animation_safe = true,
     desc = "Next section",
     run = n(A.next_section),
   },
   {
     name = "prev_section_end",
+    animation_safe = true,
     desc = "End of the previous section",
     run = n(A.prev_section_end),
   },
   {
     name = "next_section_end",
+    animation_safe = true,
     desc = "End of the next section",
     run = n(A.next_section_end),
   },
   {
     name = "jump_untracked",
+    animation_safe = true,
     desc = "Jump to Untracked",
     run = n(A.stage_jump, { "Untracked", "Unstaged" }),
   },
   {
     name = "jump_unstaged",
+    animation_safe = true,
     desc = "Jump to Unstaged",
     run = n(A.stage_jump, { "Unstaged", "Untracked" }),
   },
   {
     name = "jump_staged",
+    animation_safe = true,
     desc = "Jump to Staged",
     run = n(A.stage_jump, { "Staged" }),
   },
   {
     name = "jump_unpushed",
+    animation_safe = true,
     desc = "Jump to Unpushed (again: the next Unpushed section)",
     run = n(A.stage_jump, { "Unpushed" }),
   },
   {
     name = "jump_unpulled",
+    animation_safe = true,
     desc = "Jump to Unpulled (again: the next Unpulled section)",
     run = n(A.stage_jump, { "Unpulled" }),
   },
   {
     name = "jump_rebasing",
+    animation_safe = true,
     desc = "Jump to Rebasing",
     run = n(A.stage_jump, { "Rebasing" }),
   },
   {
     name = "close",
+    animation_safe = true,
     desc = "Close the summary",
     run = n(A.close),
   },
   {
     name = "help",
+    animation_safe = true,
     desc = "This help",
     run = function()
       summary().show_help("summary")
@@ -388,22 +421,26 @@ M.list = {
   },
   {
     name = "diff",
+    animation_safe = true,
     desc = "Diff the file against the index or HEAD",
     run = n(A.diff, "auto"),
   },
   {
     name = "diff_vertical",
+    animation_safe = true,
     desc = "Diff in a vertical split (three-way for an unmerged file)",
     hint = { Unstaged = { "diff", 2 }, Unmerged = { "3-way diff", 1 } },
     run = n(A.diff, "vertical"),
   },
   {
     name = "diff_horizontal",
+    animation_safe = true,
     desc = "Diff in a horizontal split",
     run = n(A.diff, "horizontal"),
   },
   {
     name = "diff_close",
+    animation_safe = true,
     desc = "Close the diff windows",
     run = function()
       require("nvim-fugitive.buffers.diffsplit").close()
@@ -645,6 +682,7 @@ M.list = {
   },
   {
     name = "stash_view",
+    animation_safe = true,
     desc = "Open stash@{count} as a commit",
     run = n(A.view_counted_stash),
   },
@@ -909,6 +947,7 @@ M.list = {
   },
   {
     name = "stash_view_line",
+    animation_safe = true,
     desc = "Open the stash under the cursor as a commit",
     on = { Stash = { word = "view", run = stash_view, fallback = { "stash_view" } } },
   },

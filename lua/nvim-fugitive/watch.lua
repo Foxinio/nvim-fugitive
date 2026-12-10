@@ -187,6 +187,13 @@ function M._rewatch(repo, w)
         local ok = h:start(dir, {}, function(err, filename)
           if not err and interesting(filename) then
             w.fire()
+            -- a change fugitive hasn't acted on yet (not the echo of its own
+            -- command) keeps the repo animating
+            vim.schedule(function()
+              if M._watchers[repo.git_dir] == w and fingerprint(repo, w) ~= w.seen then
+                require("nvim-fugitive.animation").activity(repo.git_dir)
+              end
+            end)
           end
         end)
         if ok then
