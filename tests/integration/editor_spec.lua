@@ -113,6 +113,33 @@ describe("editor service", function()
     assert.equals(0, editor.pending())
   end)
 
+  it("commit --amend: starts on line 1 despite a last-position jump", function()
+    local repo = H.repo({ files = { ["a"] = "a\n" } })
+    vim.cmd("cd " .. repo.root)
+    local jump = vim.api.nvim_create_autocmd("BufReadPost", {
+      pattern = "COMMIT_EDITMSG",
+      callback = function()
+        pcall(vim.api.nvim_win_set_cursor, 0, { 3, 0 })
+        vim.schedule(function()
+          pcall(vim.api.nvim_win_set_cursor, 0, { 4, 0 })
+        end)
+      end,
+    })
+    local before = output.get(1)
+    vim.cmd("Git commit --amend")
+    local buf = wait_editor("COMMIT_EDITMSG$")
+    vim.api.nvim_del_autocmd(jump)
+    local win = vim.fn.win_findbuf(buf)[1]
+    vim.wait(100, function()
+      return false
+    end)
+    assert.is_true(vim.api.nvim_buf_line_count(buf) > 4)
+    assert.equals(1, vim.api.nvim_win_get_cursor(win)[1])
+    focus(buf)
+    vim.cmd("q!")
+    wait_done(before)
+  end)
+
   it("commit: :q! aborts, no commit is created", function()
     local repo = H.repo({ files = { ["a"] = "a\n" } })
     local head = repo:rev("HEAD")
