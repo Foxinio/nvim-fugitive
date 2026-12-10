@@ -36,6 +36,7 @@ end
 ---@param buf integer
 ---@param buftype string key of config.maps
 ---@param actions table<string, fugitive.Action>
+---@return {lhs: string, name: string|function, modes: string[]}[] set the keys it mapped
 function M.apply(buf, buftype, actions)
   local maps = require("nvim-fugitive.config").get().maps[buftype] or {}
   local no_maps = vim.g.fugitive_no_maps and vim.g.fugitive_no_maps ~= 0
@@ -71,6 +72,21 @@ function M.apply(buf, buftype, actions)
     end
   end
   require("nvim-fugitive.integrations.which_key").add(buf, buftype, set)
+  return set
+end
+
+---Remove keys that M.apply mapped (and their which-key entries).
+---@param buf integer
+---@param set {lhs: string, modes: string[]}[]
+function M.remove(buf, set)
+  local lhss = {}
+  for _, e in ipairs(set) do
+    table.insert(lhss, e.lhs)
+    for _, mode in ipairs(e.modes) do
+      pcall(vim.api.nvim_buf_del_keymap, buf, mode, e.lhs)
+    end
+  end
+  require("nvim-fugitive.integrations.which_key").remove(buf, lhss)
 end
 
 ---gf-style actions for buffers whose cursor can name an object, plus the

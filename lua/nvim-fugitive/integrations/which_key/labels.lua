@@ -183,6 +183,9 @@ M.groups = {
     d = "git diff",
     r = "git rebase",
   },
+  conflict = {
+    c = "conflict: take a side",
+  },
 }
 
 return M
