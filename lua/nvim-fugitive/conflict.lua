@@ -5,6 +5,7 @@
 ---for the block under the cursor. Regions are highlighted with extmarks.
 ---Supports the "merge" and "diff3"/"zdiff3" marker styles.
 
+local compat = require("nvim-fugitive.compat")
 local M = {}
 
 local ns = vim.api.nvim_create_namespace("fugitive_conflict")
@@ -225,7 +226,7 @@ function M.check(buf)
   if not vim.b[buf].fugitive_conflict then
     vim.b[buf].fugitive_conflict = true
     require("nvim-fugitive.maps").apply(buf, "conflict", M.actions(buf))
-    vim.api.nvim_create_autocmd({ "TextChanged", "InsertLeave" }, {
+    compat.autocmd({ "TextChanged", "InsertLeave" }, {
       buffer = buf,
       callback = function()
         M.highlight(buf)

@@ -7,6 +7,7 @@
 ---processes, and headless runs without a server, get no editor id: the shim
 ---then aborts immediately so the command fails loudly instead of hanging.
 
+local compat = require("nvim-fugitive.compat")
 local M = {}
 
 local SHIM = [=[
@@ -203,14 +204,14 @@ local function open(req)
   -- `:w` + close means "done", closing without writing means "abort".
   vim.bo[buf].modified = true
   local group = vim.api.nvim_create_augroup("fugitive_editor_" .. buf, { clear = true })
-  vim.api.nvim_create_autocmd("BufWritePost", {
+  compat.autocmd("BufWritePost", {
     group = group,
     buffer = buf,
     callback = function()
       req.written = true
     end,
   })
-  vim.api.nvim_create_autocmd({ "BufWipeout", "BufUnload", "BufDelete" }, {
+  compat.autocmd({ "BufWipeout", "BufUnload", "BufDelete" }, {
     group = group,
     buffer = buf,
     once = true,

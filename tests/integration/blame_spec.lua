@@ -281,3 +281,39 @@ describe(":Git blame, again and refused", function()
     assert.truthy(#log > 0)
   end)
 end)
+
+describe(":Git blame, resize keys", function()
+  local columns
+  before_each(function()
+    H.reset_ui()
+    columns = vim.o.columns
+    vim.o.columns = 200
+  end)
+  after_each(function()
+    vim.o.columns = columns
+  end)
+
+  it("C, A and D fit the window to the commit, author or date; a count adjusts", function()
+    local repo = history()
+    vim.cmd("cd " .. repo.root)
+    vim.cmd("edit f.txt")
+    vim.cmd("Git blame")
+    local win = assert(blame_win())
+    local line = vim.api.nvim_get_current_line()
+    local function upto(pattern)
+      return vim.fn.strdisplaywidth((assert(line:match(pattern), pattern))) + 1
+    end
+    local author = upto("^(.-)%s+%d%d%d%d%-%d%d%-%d%d")
+    local date = upto("^(.-%d%d:%d%d:%d%d%s+[+-]%d%d%d%d)")
+    H.feed("C")
+    assert.equals(upto("^(%^?%x+)"), vim.api.nvim_win_get_width(win))
+    H.feed("A")
+    assert.equals(author, vim.api.nvim_win_get_width(win))
+    H.feed("D")
+    assert.equals(date, vim.api.nvim_win_get_width(win))
+    H.feed("2A")
+    assert.equals(author + 2, vim.api.nvim_win_get_width(win))
+    H.feed("2D")
+    assert.equals(date - 2, vim.api.nvim_win_get_width(win))
+  end)
+end)

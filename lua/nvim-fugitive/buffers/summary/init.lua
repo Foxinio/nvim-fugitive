@@ -4,6 +4,7 @@
 ---synchronous (BufReadCmd semantics); every later refresh is async and
 ---keeps the cursor on the same item.
 
+local compat = require("nvim-fugitive.compat")
 local object = require("nvim-fugitive.object")
 local render = require("nvim-fugitive.buffers.summary.render")
 local snapshot = require("nvim-fugitive.buffers.summary.snapshot")
@@ -342,21 +343,21 @@ function M.setup_buffer(buf, repo)
       end
     end,
   })
-  vim.api.nvim_create_autocmd("CursorMoved", {
+  compat.autocmd("CursorMoved", {
     group = group,
     buffer = buf,
     callback = function()
       M.snap_cursor(buf)
     end,
   })
-  vim.api.nvim_create_autocmd("BufEnter", {
+  compat.autocmd("BufEnter", {
     group = group,
     buffer = buf,
     callback = function()
       M.refresh(buf)
     end,
   })
-  vim.api.nvim_create_autocmd("BufWinEnter", {
+  compat.autocmd("BufWinEnter", {
     group = group,
     buffer = buf,
     callback = function()
@@ -364,7 +365,7 @@ function M.setup_buffer(buf, repo)
       require("nvim-fugitive.buffers.summary.highlight").show_title(buf)
     end,
   })
-  vim.api.nvim_create_autocmd("BufWipeout", {
+  compat.autocmd("BufWipeout", {
     group = group,
     buffer = buf,
     callback = function()
@@ -526,10 +527,10 @@ function M.size_window(win, vertical)
   local n = size < 1 and math.floor(total * size + 0.5) or math.floor(size)
   n = math.max(n, vertical and 20 or 10)
   if vertical then
-    vim.api.nvim_win_set_width(win, n)
+    compat.resize(win, n)
     vim.wo[win].winfixwidth = true
   else
-    vim.api.nvim_win_set_height(win, n)
+    compat.resize(win, nil, n)
     vim.wo[win].winfixheight = true
   end
 end
