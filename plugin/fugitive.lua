@@ -344,6 +344,18 @@ vim.api.nvim_create_autocmd({ "BufReadPost", "BufWritePost", "FileChangedShellPo
   end,
 })
 
+-- `git add` (or an aborted merge) ends a file's conflict: drop its maps
+vim.api.nvim_create_autocmd("User", {
+  group = group,
+  pattern = "FugitiveChanged",
+  callback = function()
+    local conflict = package.loaded["nvim-fugitive.conflict"]
+    if conflict and next(conflict._attached) then
+      conflict.recheck()
+    end
+  end,
+})
+
 -- saving a work-tree file changes the summary but not .git: refresh it now,
 -- in the background, so it is current when you go back to it
 vim.api.nvim_create_autocmd({ "BufWritePost", "FileChangedShellPost" }, {

@@ -195,43 +195,106 @@ function M.actions(buf)
   }
 end
 
----Attach maps and highlights to a buffer that has conflict markers.
----Called on BufReadPost/BufWritePost for work-tree files.
+---Whether the buffer has a "<<<<<<<" line (the first 100000 lines).
 ---@param buf integer
-function M.check(buf)
-  if vim.g.fugitive_no_maps and vim.g.fugitive_no_maps ~= 0 then
-    -- global maps disabled: still highlight
-    if #M.conflicts(buf) > 0 then
-      define_highlights()
-      M.highlight(buf)
-    end
-    return
-  end
-  local has = false
+local function has_markers(buf)
   local n = math.min(vim.api.nvim_buf_line_count(buf), 100000)
   for _, l in ipairs(vim.api.nvim_buf_get_lines(buf, 0, n, false)) do
     if l:match("^<<<<<<< ") or l == "<<<<<<<" then
-      has = true
-      break
+      return true
     end
   end
-  if not has then
-    if vim.b[buf].fugitive_conflict then
-      vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
-    end
+  return false
+end
+
+---Whether git reports the buffer's file as unmerged (in a merge, rebase,
+---cherry-pick... that stopped on it, and not yet marked resolved).
+---@param buf integer
+local function unmerged(buf)
+  local name = vim.api.nvim_buf_get_name(buf)
+  local repo = name ~= "" and require("nvim-fugitive.git.repo").find(name) or nil
+  local rel = repo and repo:rel(name)
+  if not repo or not rel or rel == "" then
+    return false
+  end
+  local res = repo:sync({ "ls-files", "--unmerged", "--", ":(literal)" .. rel })
+  return res.code == 0 and (res.stdout or ""):match("%S") ~= nil
+end
+
+---Buffers with conflict maps: the keys mapped and the autocmd group.
+---@type table<integer, {set: table[], group: integer}>
+M._attached = {}
+
+---Remove the maps, highlights and autocmds of a buffer.
+---@param buf integer
+function M.detach(buf)
+  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  local a = M._attached[buf]
+  if not a then
     return
   end
+  M._attached[buf] = nil
+  pcall(vim.api.nvim_del_augroup_by_id, a.group)
+  require("nvim-fugitive.maps").remove(buf, a.set)
+  vim.b[buf].fugitive_conflict = nil
+end
+
+---@param buf integer
+local function attach(buf, with_maps)
   define_highlights()
   M.highlight(buf)
-  if not vim.b[buf].fugitive_conflict then
-    vim.b[buf].fugitive_conflict = true
-    require("nvim-fugitive.maps").apply(buf, "conflict", M.actions(buf))
-    compat.autocmd({ "TextChanged", "InsertLeave" }, {
-      buffer = buf,
-      callback = function()
+  if M._attached[buf] then
+    return
+  end
+  local group = vim.api.nvim_create_augroup("fugitive_conflict_" .. buf, { clear = true })
+  local set = with_maps and require("nvim-fugitive.maps").apply(buf, "conflict", M.actions(buf))
+    or {}
+  M._attached[buf] = { set = set, group = group }
+  vim.b[buf].fugitive_conflict = true
+  compat.autocmd({ "TextChanged", "InsertLeave" }, {
+    group = group,
+    buffer = buf,
+    callback = function()
+      -- the last block resolved (by hand or with co/ct/...): done
+      if has_markers(buf) then
         M.highlight(buf)
-      end,
-    })
+      else
+        M.detach(buf)
+      end
+    end,
+  })
+  compat.autocmd("BufWipeout", {
+    group = group,
+    buffer = buf,
+    once = true,
+    callback = function()
+      M._attached[buf] = nil
+    end,
+  })
+end
+
+---Attach maps and highlights to a buffer whose file git reports unmerged and
+---that has conflict markers; take them away once either stops being true.
+---Called on BufReadPost/BufWritePost for work-tree files, and for attached
+---buffers on FugitiveChanged (`git add` marks a file resolved).
+---@param buf integer
+function M.check(buf)
+  if has_markers(buf) and unmerged(buf) then
+    -- global maps disabled: still highlight
+    attach(buf, not (vim.g.fugitive_no_maps and vim.g.fugitive_no_maps ~= 0))
+  else
+    M.detach(buf)
+  end
+end
+
+---Re-check every buffer with conflict maps (after git changed the repo).
+function M.recheck()
+  for buf in pairs(M._attached) do
+    if vim.api.nvim_buf_is_valid(buf) then
+      M.check(buf)
+    else
+      M._attached[buf] = nil
+    end
   end
 end
 

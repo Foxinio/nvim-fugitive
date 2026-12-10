@@ -270,7 +270,7 @@ require("nvim-fugitive").setup({
   -- :GBrowse: host -> provider name, and custom providers
   browse = { hosts = {}, providers = {} },
   -- optional plugins; each falls back gracefully when not installed
-  -- which_key: false, or per buffer type ({ conflict = true, pager = false })
+  -- which_key: false, or per buffer type ({ conflict = false, pager = false })
   integrations = { telescope = true, overseer = true, gitsigns = true, which_key = true },
   summary = {
     -- the summary window: "split", "vsplit", "tab" or "current"

@@ -11,7 +11,7 @@ local M = {}
 ---Buffer types and whether they are labelled (true) or hidden (false) by
 ---default. Any other buffer type (worktree: the user's own keys) is left
 ---alone.
-M.defaults = { summary = true, object = true, blame = true, pager = true, conflict = false }
+M.defaults = { summary = true, object = true, blame = true, pager = true, conflict = true }
 
 local ICON = { cat = "filetype", name = "git" }
 
@@ -79,8 +79,12 @@ local function groups(buf, buftype, lhss)
 end
 
 ---Remove `buf`'s entries from which-key: its queue (before setup) and its
----mapping list. which-key has no API for it; both are guarded.
-local function forget(buf, specs)
+---mapping list; only those of `lhss` when given. which-key has no API for
+---it; both are guarded.
+---@param buf integer
+---@param specs table<table, true>
+---@param lhss? table<string, true>
+local function forget(buf, specs, lhss)
   local wk = package.loaded["which-key"]
   local queue = type(wk) == "table" and rawget(wk, "_queue")
   if type(queue) == "table" then
@@ -94,7 +98,8 @@ local function forget(buf, specs)
   local mappings = type(cfg) == "table" and rawget(cfg, "mappings")
   if type(mappings) == "table" then
     for i = #mappings, 1, -1 do
-      if type(mappings[i]) == "table" and mappings[i].buffer == buf then
+      local m = mappings[i]
+      if type(m) == "table" and m.buffer == buf and (not lhss or lhss[m.lhs] or m.group) then
         table.remove(mappings, i)
       end
     end
@@ -159,6 +164,35 @@ function M.add(buf, buftype, entries)
   end
   forget_on_wipe(buf, spec)
   wk.add(spec)
+end
+
+---Drop the entries of `buf`'s keys `lhss` (keys fugitive unmapped while the
+---buffer lives on: a file's conflict maps once it is resolved).
+---@param buf integer
+---@param lhss string[]
+function M.remove(buf, lhss)
+  local specs = M._specs[buf]
+  if not specs or #lhss == 0 then
+    return
+  end
+  local keys = {}
+  for _, lhs in ipairs(lhss) do
+    keys[lhs] = true
+  end
+  local gone = {}
+  for spec in pairs(specs) do
+    local only = true
+    for _, item in ipairs(spec) do
+      if not item.group and not keys[item[1]] then
+        only = false
+      end
+    end
+    if only then
+      gone[spec] = true
+      specs[spec] = nil
+    end
+  end
+  pcall(forget, buf, gone, keys)
 end
 
 return M

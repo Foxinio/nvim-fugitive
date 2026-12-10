@@ -277,7 +277,7 @@ M.defaults = {
   long_running = { "pull", "fetch", "push", "clone", "submodule update", "lfs" },
   browse = { hosts = {}, providers = {} },
   -- which_key: true, false, or per buffer type: true labels, false hides
-  -- ({ summary, object, blame, pager = true, conflict = false })
+  -- ({ summary, object, blame, pager, conflict = true })
   integrations = { telescope = true, overseer = true, gitsigns = true, which_key = true },
   summary = {
     window = "split",

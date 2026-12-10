@@ -778,8 +778,9 @@ right. In the side windows `dp` puts the hunk into the work tree; in the
 work tree `d2o` and `d3o` obtain the hunk from ours or theirs.
 
                                                          *fugitive-markers*
-Work-tree files that contain conflict markers get these maps (table
-`conflict`) and their regions are highlighted:
+A work-tree file that git reports unmerged (a merge, rebase, cherry-pick
+or revert stopped on it) and that contains conflict markers gets these
+maps (table `conflict`), and its regions are highlighted:
   ]x  [x      Next or previous conflict block.
   co          Choose ours for the block under the cursor.
   ct          Choose theirs.
@@ -788,6 +789,10 @@ Work-tree files that contain conflict markers get these maps (table
 Both the "merge" and the "diff3"/"zdiff3" marker styles are understood.
 Highlight groups: FugitiveConflictMarker, FugitiveConflictOurs,
 FugitiveConflictTheirs, FugitiveConflictBase.
+The maps and highlights go away once the last block is resolved, or once
+the file is marked resolved (`git add`, `s` in the summary) or the merge is
+aborted. A file that merely contains marker-like lines (a fixture, docs)
+gets none of them.
 
 In the summary, unmerged files have their own section: `co` / `ct` (or
 `2X` / `3X`) take ours / theirs for the whole file, `cb` / `c0` keep both
@@ -1063,24 +1068,24 @@ icon, so they read as fugitive's. The icon comes from your icon plugin
 The summary's prefixes are named groups: `c` git commit, `cz` git stash,
 `cr` git revert, `cm` git merge, `co` git checkout, `cb` git branch, `cv`
 git commit -v, `cR` git reset author, `r` git rebase, `d` git diff and `b`
-git bisect. A group shows only while a key under it is mapped.
+git bisect; in a file with conflicts, `c` is "conflict: take a side". A
+group shows only while a key under it is mapped.
 
 Only the keys your config leaves are labelled: a key set to `false` is not
 there, a key you add is labelled by its action, and one mapped to your own
-function reads "Custom". Keys of a file with conflict markers (|fugitive-conflicts|: `co`, `ct`,
-`cb`, `c0`, `]x`, `[x`) are hidden from
-which-key by default: they work, but stay out of the popup of your own
-files. Work-tree hunk maps are yours and left alone.
+function reads "Custom". The keys of a conflicted file (|fugitive-markers|:
+`co`, `ct`, `cb`, `c0`, `]x`, `[x`) are labelled too, and leave which-key
+when the conflict is resolved. Work-tree hunk maps are yours and left
+alone.
 
 `integrations.which_key` is `true` (the above), `false` (fugitive never
 calls which-key; it then lists the keys by their plain descriptions), or a
 table per buffer type, `true` to label and `false` to hide: >lua
   require("nvim-fugitive").setup({
-    integrations = { which_key = { conflict = true, pager = false } },
+    integrations = { which_key = { conflict = false, pager = false } },
   })
 <
-Missing entries keep their defaults: summary, object, blame and pager
-labelled, conflict hidden.
+Missing entries keep their defaults: all labelled.
 
                                                           *:FugitivePick*
 :FugitivePick [name]    Pick from git history with telescope, or
