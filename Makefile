@@ -3,6 +3,8 @@ NVIM    ?= nvim
 PLENARY := $(DEPS)/plenary.nvim
 # optional: telescope tests are pending without it
 TELESCOPE := $(DEPS)/telescope.nvim
+# optional: which-key labels; the which-key tests are pending without it
+WHICHKEY  := $(DEPS)/which-key.nvim
 # optional: git's colours in the float; the colour tests are pending without it
 COLORS    := $(DEPS)/term-color-parser.nvim
 # optional: gitsigns attaching to fugitive:// buffers; pending without it
@@ -66,13 +68,16 @@ lint:
 format:
 	stylua lua plugin tests scripts
 
-deps: $(PLENARY) $(TELESCOPE) $(COLORS) $(GITSIGNS)
+deps: $(PLENARY) $(TELESCOPE) $(WHICHKEY) $(COLORS) $(GITSIGNS)
 
 $(PLENARY):
 	git clone --depth 1 https://github.com/nvim-lua/plenary.nvim $(PLENARY)
 
 $(TELESCOPE):
 	git clone --depth 1 https://github.com/nvim-telescope/telescope.nvim $(TELESCOPE)
+
+$(WHICHKEY):
+	git clone --depth 1 https://github.com/folke/which-key.nvim $(WHICHKEY)
 
 $(COLORS):
 	git clone --depth 1 https://github.com/Foxinio/term-color-parser.nvim $(COLORS)

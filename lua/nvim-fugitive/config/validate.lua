@@ -174,6 +174,27 @@ local function limits(opts)
   vim.validate("opts.notify.max_lines", opts.notify and opts.notify.max_lines, "number", true)
 end
 
+local function which_key(opts)
+  local wk = opts.integrations and opts.integrations.which_key
+  if wk == nil or type(wk) == "boolean" then
+    return
+  end
+  if type(wk) ~= "table" then
+    error("fugitive: integrations.which_key must be a boolean or a table, not " .. vim.inspect(wk))
+  end
+  local types = require("nvim-fugitive.integrations.which_key").defaults
+  for key, on in pairs(wk) do
+    if types[key] == nil or type(on) ~= "boolean" then
+      error(
+        string.format(
+          "fugitive: integrations.which_key.%s: expected one of summary, object, blame, pager, conflict set to a boolean",
+          tostring(key)
+        )
+      )
+    end
+  end
+end
+
 ---Raise an error for the first invalid option in `opts`.
 ---@param opts table
 function M.check(opts)
@@ -183,6 +204,7 @@ function M.check(opts)
   args(opts)
   summary(opts)
   limits(opts)
+  which_key(opts)
 end
 
 return M

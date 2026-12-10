@@ -88,6 +88,7 @@ describe(":checkhealth nvim-fugitive", function()
       "telescope.nvim",
       "overseer.nvim",
       "gitsigns.nvim",
+      "which-key.nvim",
       "term-color-parser.nvim",
     }) do
       assert.truthy(has(text, name .. ":"), name)

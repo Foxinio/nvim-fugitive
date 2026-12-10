@@ -443,6 +443,7 @@ function M.setup_pager(buf, repo)
   for lhs in pairs(cfg.pager) do
     pager_keys[lhs] = true
   end
+  local set = {}
   for lhs, name in pairs(cfg.object) do
     local fn = name and (type(name) == "function" and name or actions[name])
     if fn and not pager_keys[lhs] then
@@ -452,8 +453,10 @@ function M.setup_pager(buf, repo)
         fn,
         { buffer = buf, nowait = true, silent = true, desc = "fugitive: " .. tostring(name) }
       )
+      table.insert(set, { lhs = lhs, name = name, modes = { "n" } })
     end
   end
+  require("nvim-fugitive.integrations.which_key").add(buf, "object", set)
   setup_folds(buf)
 end
 

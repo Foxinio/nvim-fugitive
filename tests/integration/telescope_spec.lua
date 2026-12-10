@@ -305,8 +305,10 @@ describe("telescope picker keys", function()
     select(p, bufnr, function(v)
       return v.sha == pick
     end, press("<M-p>"))
+    -- the work tree has t before the commit is made: wait for the commit
     H.wait(function()
-      return vim.uv.fs_stat(repo:path("t")) ~= nil
+      return vim.trim(repo:git("log", "-1", "--format=%s")) == "on topic"
+        and vim.uv.fs_stat(repo:path("t")) ~= nil
     end, "cherry-picked", 10000)
     vim.cmd("only")
     vim.cmd("edit a")
@@ -391,9 +393,11 @@ describe("telescope picker keys", function()
     end, "quickfix")
     assert.equals("changed vs feature", vim.fn.getqflist()[1].text)
     vim.cmd("cclose")
+    local feature = repo:rev("feature")
     on_ref("feature", press("<M-m>"))
+    -- the work tree has f before the merge moves HEAD: wait for HEAD
     H.wait(function()
-      return vim.uv.fs_stat(repo:path("f")) ~= nil
+      return repo:rev("HEAD") == feature
     end, "merged", 10000)
     repo:git("checkout", "-q", "-b", "side", "HEAD~1")
     repo:commit("side", { ["s"] = "s\n" })

@@ -1,0 +1,188 @@
+---@mod nvim-fugitive.integrations.which_key.labels Short labels for which-key.
+---
+---Data only: action name -> label, per buffer type where the same name means
+---something else there, and the names of the key groups of the summary.
+
+local M = {}
+
+---Labels shared by every buffer type.
+M.common = {
+  open = "Open",
+  open_split = "Open in split",
+  open_vsplit = "Open in vsplit",
+  open_tab = "Open in tab",
+  open_preview = "Open in preview",
+  open_float = "Open in float",
+  open_above = "Open above (pick window)",
+  open_left = "Open left (pick window)",
+  close = "Close",
+  help = "Help",
+  cmdline = "Command line with object",
+  cfile_edit = "Go to object",
+  cfile_split = "Go to object in split",
+  cfile_tab = "Go to object in tab",
+  next_hunk = "Next hunk",
+  prev_hunk = "Previous hunk",
+  next_item = "Next item",
+  prev_item = "Previous item",
+  diff_close = "Close diff",
+}
+
+---Labels per buffer type, over the common ones.
+M.by_type = {
+  summary = {
+    -- staging
+    stage = "Stage",
+    unstage = "Unstage",
+    toggle = "Stage / unstage",
+    unstage_all = "Unstage all",
+    patch = "Stage interactively",
+    discard = "Discard",
+    restore_discard = "Restore discard",
+    -- inline diffs and folds
+    inline_toggle = "Toggle inline diff",
+    inline_show = "Show inline diff",
+    inline_hide = "Hide inline diff",
+    fold_dir = "Fold directory",
+    -- navigation
+    next_file = "Next file",
+    prev_file = "Previous file",
+    next_expanded_hunk = "Next hunk (expanding)",
+    next_section = "Next section",
+    prev_section = "Previous section",
+    next_section_end = "Next section end",
+    prev_section_end = "Previous section end",
+    jump_untracked = "Untracked",
+    jump_unstaged = "Unstaged",
+    jump_staged = "Staged",
+    jump_unpushed = "Unpushed",
+    jump_unpulled = "Unpulled",
+    jump_rebasing = "Rebasing",
+    -- diffs
+    diff = "Diff",
+    diff_horizontal = "Diff (horizontal)",
+    diff_vertical = "Diff (vertical)",
+    diff_patch = "Diff as patch",
+    -- commit
+    commit = "Commit",
+    commit_verbose = "Commit (verbose)",
+    commit_prompt = "Commit…",
+    commit_verbose_prompt = "Commit -v in tab…",
+    commit_amend = "Amend",
+    commit_amend_verbose = "Amend (verbose)",
+    commit_extend = "Extend (amend, no edit)",
+    commit_reword = "Reword",
+    commit_fixup = "Fixup…",
+    commit_fixup_rebase = "Fixup and autosquash",
+    commit_squash = "Squash…",
+    commit_squash_edit = "Squash, edit message…",
+    commit_squash_rebase = "Squash and autosquash",
+    commit_reset_author = "Amend, reset author",
+    commit_reset_author_extend = "Extend, reset author",
+    commit_reset_author_reword = "Reword, reset author",
+    -- revert, merge, checkout, branch
+    revert = "Revert commit",
+    revert_no_commit = "Revert, no commit",
+    revert_prompt = "Revert…",
+    revert_bare = ":Git revert",
+    merge_prompt = "Merge…",
+    merge_bare = ":Git merge",
+    checkout = "Check out commit",
+    checkout_prompt = "Checkout…",
+    checkout_bare = ":Git checkout",
+    branch_prompt = "Branch…",
+    branch_bare = ":Git branch",
+    -- conflicts (unmerged files)
+    choose_ours = "Take ours / check out",
+    choose_theirs = "Take theirs",
+    choose_both = "Keep both",
+    choose_none = "Keep neither",
+    -- stash
+    stash_push = "Stash",
+    stash_push_keep_index = "Stash, keep index",
+    stash_push_staged = "Stash staged",
+    stash_apply = "Apply stash",
+    stash_apply_index = "Apply stash with index",
+    stash_apply_line = "Apply this stash",
+    stash_pop = "Pop stash",
+    stash_pop_index = "Pop stash with index",
+    stash_pop_line = "Pop this stash",
+    stash_view = "View stash",
+    stash_view_line = "View this stash",
+    stash_prompt = "Stash…",
+    stash_bare = ":Git stash",
+    -- rebase
+    rebase_interactive = "Interactive rebase",
+    rebase_upstream = "Rebase onto upstream",
+    rebase_push = "Rebase onto push",
+    rebase_autosquash = "Autosquash",
+    rebase_continue = "Continue",
+    rebase_skip = "Skip",
+    rebase_abort = "Abort",
+    rebase_edit_todo = "Edit todo",
+    rebase_reword = "Reword first",
+    rebase_edit = "Edit first",
+    rebase_drop = "Drop first",
+    rebase_reword_line = "Reword this commit",
+    rebase_edit_line = "Edit this commit",
+    rebase_drop_line = "Drop this commit",
+    rebase_prompt = "Rebase…",
+    rebase_bare = ":Git rebase",
+    -- submodules, bisect, misc
+    submodule_update = "Update submodule",
+    submodule_update_recursive = "Update submodule (recursive)",
+    submodule_init = "Init submodule",
+    submodule_init_recursive = "Init submodule (recursive)",
+    bisect_good = "Good",
+    bisect_bad = "Bad",
+    bisect_skip = "Skip",
+    bisect_reset = "Reset",
+    ignore = "Ignore path",
+    open_exclude = "Open exclude file",
+    reload = "Reload",
+  },
+  object = {
+    ancestor = "Ancestor",
+    parent = "Parent",
+    containing_commit = "Containing commit",
+    navigate_up = "Up",
+  },
+  blame = {
+    reblame = "Reblame at commit",
+    reblame_ancestor = "Reblame at ancestor",
+    reblame_parent = "Reblame at parent",
+    resize_author = "Resize to author",
+    resize_commit = "Resize to commit",
+    resize_date = "Resize to date",
+  },
+  conflict = {
+    next_conflict = "Next conflict",
+    prev_conflict = "Previous conflict",
+    choose_ours = "Take ours",
+    choose_theirs = "Take theirs",
+    choose_both = "Keep both",
+    choose_none = "Keep neither",
+  },
+  pager = {
+    cancel = "Cancel",
+  },
+}
+
+---Key groups, named only where a key of the group is mapped.
+M.groups = {
+  summary = {
+    b = "git bisect",
+    c = "git commit",
+    cb = "git branch",
+    cm = "git merge",
+    co = "git checkout",
+    cr = "git revert",
+    cv = "git commit -v",
+    cz = "git stash",
+    cR = "git reset author",
+    d = "git diff",
+    r = "git rebase",
+  },
+}
+
+return M

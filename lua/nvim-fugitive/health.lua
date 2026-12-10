@@ -339,6 +339,7 @@ local function integrations()
     { "telescope.nvim", "telescope", "telescope", "pickers use vim.ui.select" },
     { "overseer.nvim", "overseer", "overseer", "long commands run as plain jobs" },
     { "gitsigns.nvim", "gitsigns", "gitsigns", "hunk maps use fugitive's own hunks" },
+    { "which-key.nvim", "which-key", "which_key", "maps keep their plain descriptions" },
   }) do
     local name, module, key, what = i[1], i[2], i[3], i[4]
     if not installed(module) then

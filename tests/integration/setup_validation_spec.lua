@@ -38,6 +38,21 @@ describe("setup{} refuses bad options", function()
       "summary.status.color.from",
     },
     { "summary.hints not a boolean", { summary = { hints = 1 } }, "opts.summary.hints" },
+    {
+      "integrations.which_key as a string",
+      { integrations = { which_key = "yes" } },
+      "integrations.which_key must be a boolean or a table",
+    },
+    {
+      "an unknown which_key buffer type",
+      { integrations = { which_key = { worktree = true } } },
+      "integrations.which_key.worktree",
+    },
+    {
+      "a which_key buffer type set to a string",
+      { integrations = { which_key = { summary = "on" } } },
+      "integrations.which_key.summary",
+    },
     { "an unknown summary.target", { summary = { target = "x" } }, "summary.target must be" },
     { "a fractional output.errors", { output = { errors = 1.5 } }, "output.errors must be" },
     { "log.size below 1", { log = { size = 0 } }, "log.size must be" },
