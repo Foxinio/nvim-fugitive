@@ -7,7 +7,7 @@ return {
   files = {
     ["ftplugin/fugitive.lua"] = 85,
     ["lua/nvim-fugitive/api.lua"] = 63,
-    ["lua/nvim-fugitive/buffers/blame.lua"] = 85,
+    ["lua/nvim-fugitive/buffers/blame.lua"] = 86,
     ["lua/nvim-fugitive/buffers/diffsplit.lua"] = 91,
     ["lua/nvim-fugitive/buffers/editor.lua"] = 89,
     ["lua/nvim-fugitive/buffers/reader.lua"] = 92,
@@ -38,6 +38,7 @@ return {
     ["lua/nvim-fugitive/cmd/log.lua"] = 96,
     ["lua/nvim-fugitive/cmd/move.lua"] = 75,
     ["lua/nvim-fugitive/cmd/routes.lua"] = 85,
+    ["lua/nvim-fugitive/compat.lua"] = 99,
     ["lua/nvim-fugitive/config.lua"] = 96,
     ["lua/nvim-fugitive/config/validate.lua"] = 98,
     ["lua/nvim-fugitive/conflict.lua"] = 96,
