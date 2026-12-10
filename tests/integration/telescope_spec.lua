@@ -393,9 +393,11 @@ describe("telescope picker keys", function()
     end, "quickfix")
     assert.equals("changed vs feature", vim.fn.getqflist()[1].text)
     vim.cmd("cclose")
+    local feature = repo:rev("feature")
     on_ref("feature", press("<M-m>"))
+    -- the work tree has f before the merge moves HEAD: wait for HEAD
     H.wait(function()
-      return vim.uv.fs_stat(repo:path("f")) ~= nil
+      return repo:rev("HEAD") == feature
     end, "merged", 10000)
     repo:git("checkout", "-q", "-b", "side", "HEAD~1")
     repo:commit("side", { ["s"] = "s\n" })
