@@ -223,6 +223,16 @@ local function open(req)
       finish(req, req.written)
     end,
   })
+  -- start on line 1, like git's own editor: a last-position jump (a user's
+  -- BufReadPost to the '" mark COMMIT_EDITMSG gets after a few amends) or a
+  -- late jump scheduled before the editor opened would leave it elsewhere
+  local win = vim.api.nvim_get_current_win()
+  pcall(vim.api.nvim_win_set_cursor, win, { 1, 0 })
+  vim.schedule(function()
+    if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf then
+      pcall(vim.api.nvim_win_set_cursor, win, { 1, 0 })
+    end
+  end)
   vim.api.nvim_exec_autocmds(
     "User",
     { pattern = "FugitiveEditor", modeline = false, data = { buf = buf } }

@@ -1746,3 +1746,38 @@ describe("summary tree", function()
     assert.truthy(repo:status():match("A  dir/one.txt"))
   end)
 end)
+
+describe("summary refresh callbacks", function()
+  before_each(function()
+    H.reset_ui()
+    require("nvim-fugitive.watch").enable(false)
+  end)
+  after_each(function()
+    require("nvim-fugitive.watch").enable(true)
+  end)
+
+  -- `i` then `cc` on a large repo: the commit message editor opened before the
+  -- slow refresh behind `i` ended, and its jump to the hunk moved the cursor
+  -- in the editor instead.
+  it("moves the cursor in the summary even when another window took the focus", function()
+    local repo = H.repo({ files = { ["a.txt"] = "a\n" } })
+    repo:write("a.txt", "a\nb\n")
+    local buf = open(repo)
+    local st = summary.state(buf)
+    H.wait(function()
+      return not st.running
+    end, "summary idle")
+    local swin = vim.api.nvim_get_current_win()
+    goto_line("a.txt")
+    H.feed("i")
+    vim.cmd("new")
+    local other = vim.api.nvim_get_current_win()
+    vim.api.nvim_buf_set_lines(0, 0, -1, false, vim.fn["repeat"]({ "x" }, 50))
+    H.wait(function()
+      return not st.running and st.info[vim.api.nvim_win_get_cursor(swin)[1]].kind == "hunk"
+    end, "cursor on the hunk")
+    assert.equals(1, vim.api.nvim_win_get_cursor(other)[1])
+    assert.equals(other, vim.api.nvim_get_current_win())
+    vim.cmd("bwipe!")
+  end)
+end)

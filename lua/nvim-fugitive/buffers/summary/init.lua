@@ -205,6 +205,19 @@ function M.load(buf, repo)
   end
 end
 
+---Run a refresh callback with the summary as the current buffer. Callbacks
+---move "the" cursor (window 0); the refresh can end after another window took
+---the focus, say the commit message editor that `cc` opened while a slow
+---status ran, and the jump must not land there.
+---@param buf integer
+---@param fn function
+local function in_summary(buf, fn)
+  if vim.api.nvim_get_current_buf() == buf or not vim.api.nvim_buf_is_valid(buf) then
+    return fn()
+  end
+  vim.api.nvim_buf_call(buf, fn)
+end
+
 ---Async refresh. Coalesces concurrent requests.
 ---@param buf integer
 ---@param cb? fun()
@@ -248,10 +261,10 @@ function M.refresh(buf, cb)
       local waiters = st.waiters or {}
       st.waiters = nil
       if cb then
-        cb()
+        in_summary(buf, cb)
       end
       for _, w in ipairs(waiters) do
-        w()
+        in_summary(buf, w)
       end
     end)
   end)
