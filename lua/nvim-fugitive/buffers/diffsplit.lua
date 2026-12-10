@@ -5,6 +5,7 @@
 ---upstream 3-way layout: ours (//2) | working | theirs (//3), with `dp` in
 ---the side windows and `d2o`/`d3o` in the working copy.
 
+local compat = require("nvim-fugitive.compat")
 local object = require("nvim-fugitive.object")
 local notify = require("nvim-fugitive.ui.notify")
 
@@ -70,7 +71,7 @@ local function diffthis(win)
 end
 
 local function map(buf, lhs, rhs)
-  vim.keymap.set(
+  compat.keymap(
     "n",
     lhs,
     rhs,

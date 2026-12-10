@@ -4,6 +4,7 @@
 ---Command modifiers (`:vert`, `:tab`, `:horizontal`, `:topleft`, …) open the
 ---output in a split/tab instead of the float (§5.2).
 
+local compat = require("nvim-fugitive.compat")
 local M = {}
 
 -- `opts.mods` of a user command always spells modifiers out in full
@@ -143,7 +144,7 @@ local function set_maps(buf, opts)
   for lhs, action in pairs(maps) do
     local fn = type(action) == "function" and action or actions[action]
     if fn then
-      vim.keymap.set(
+      compat.keymap(
         "n",
         lhs,
         fn,

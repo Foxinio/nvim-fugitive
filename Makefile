@@ -12,7 +12,8 @@ GITSIGNS  := $(DEPS)/gitsigns.nvim
 # `make coverage` only
 LUACOV    := $(DEPS)/luacov
 INIT    := tests/minimal_init.lua
-BUSTED   = $(NVIM) --headless --noplugin -u $(INIT) -c "PlenaryBustedDirectory $(1) {minimal_init = '$(INIT)', sequential = true, timeout = 60000}"
+BUSTED   = $(call BUSTED_WITH,$(NVIM),$(1))
+BUSTED_WITH = $(1) --headless --noplugin -u $(INIT) -c "PlenaryBustedDirectory $(2) {minimal_init = '$(INIT)', sequential = true, timeout = 60000}"
 
 .PHONY: test unit integration parity coverage style lint format deps clean
 
@@ -35,8 +36,11 @@ parity: deps
 # Fails below a floor in .coverage-min.lua; COVERAGE_RAISE=1 raises them.
 # Report: .tests/coverage/luacov.report.out
 # COVERAGE_BASE=origin/main also writes the PR comment (coverage of changes).
+# COVERAGE_ALSO=<nvim> first runs the integration tests with that Neovim too,
+# so code that only another release takes (lua/nvim-fugitive/compat.lua) counts.
 coverage: deps $(LUACOV)
 	rm -rf .tests/coverage && mkdir -p .tests/coverage
+	if [ -n "$(COVERAGE_ALSO)" ]; then FUGITIVE_COVERAGE=1 $(call BUSTED_WITH,$(COVERAGE_ALSO),tests/integration); fi
 	FUGITIVE_COVERAGE=1 $(call BUSTED,tests/integration)
 	@if [ -d "$(UPSTREAM)" ]; then \
 		FUGITIVE_COVERAGE=1 UPSTREAM=$(abspath $(UPSTREAM)) FIXTURES=$(abspath tests/fixtures) $(call BUSTED,tests/parity); \

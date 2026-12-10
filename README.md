@@ -31,7 +31,8 @@ The manual is [`:help fugitive`](doc/fugitive.txt).
 
 ## Requirements
 
-- Neovim 0.11 or later, git 2.40 or later, Linux or macOS.
+- Neovim 0.11 or later (tested on 0.11, 0.12, 0.13 and nightly), git 2.40 or
+  later, Linux or macOS.
 - Nothing else. These optional plugins add to it when installed:
 
 | Plugin | Adds |

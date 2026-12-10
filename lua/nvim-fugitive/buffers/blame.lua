@@ -5,6 +5,7 @@
 ---part of each line is cut off by the window width). Maps act on the
 ---commit of the cursor line.
 
+local compat = require("nvim-fugitive.compat")
 local object = require("nvim-fugitive.object")
 local notify = require("nvim-fugitive.ui.notify")
 
@@ -323,10 +324,7 @@ local function show(repo, lines, path, mods, top, cursor)
   end)
   vim.bo[buf].filetype = "fugitiveblame"
   highlight(buf, lines)
-  local width = M.meta_width(lines[math.min(cursor, #lines)] or lines[1] or "") + 1
-  vim.api.nvim_win_call(win, function()
-    vim.cmd("vertical resize " .. width)
-  end)
+  compat.resize(win, M.meta_width(lines[math.min(cursor, #lines)] or lines[1] or "") + 1)
   -- align with the file window
   vim.fn.winrestview({ topline = top, lnum = math.min(cursor, #lines) })
   vim.cmd("syncbind")
@@ -347,7 +345,7 @@ local function tie_to_origin(buf, origin_win)
       end)
     end,
   })
-  vim.api.nvim_create_autocmd("BufWipeout", {
+  compat.autocmd("BufWipeout", {
     buffer = buf,
     once = true,
     callback = function()
@@ -537,7 +535,7 @@ function M.actions(buf)
       local line = vim.api.nvim_get_current_line()
       local w = width_to(line, pattern)
       if w then
-        vim.cmd("vertical resize " .. math.max(1, w + 1 + delta_sign * vim.v.count))
+        compat.resize(0, math.max(1, w + 1 + delta_sign * vim.v.count))
       end
     end
   end

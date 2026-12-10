@@ -5,14 +5,37 @@ on:
   pull_request:
 
 jobs:
+  # the newest patch release of each supported Neovim minor, from the tags
+  versions:
+    runs-on: ubuntu-latest
+    outputs:
+      v011: ${{ steps.tags.outputs.v011 }}
+      v012: ${{ steps.tags.outputs.v012 }}
+      v013: ${{ steps.tags.outputs.v013 }}
+    steps:
+      - id: tags
+        run: |
+          tags=$(git ls-remote --tags https://github.com/neovim/neovim 'v0.*' \
+            | sed -n 's|.*refs/tags/\(v0\.[0-9]*\.[0-9]*\)$|\1|p' | sort -V)
+          for m in 11 12 13; do
+            v=$(echo "$tags" | grep "^v0\.$m\." | tail -1)
+            [ -n "$v" ] || { echo "::error::no v0.$m release"; exit 1; }
+            echo "v0$m=$v" | tee -a "$GITHUB_OUTPUT"
+          done
+
   test:
     name: test (nvim ${{ matrix.nvim }})
+    needs: versions
     # the plugin has nothing OS-specific; macOS runners were slow to come by
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        nvim: [stable, nightly]
+        nvim:
+          - ${{ needs.versions.outputs.v011 }}
+          - ${{ needs.versions.outputs.v012 }}
+          - ${{ needs.versions.outputs.v013 }}
+          - nightly
     steps:
       - uses: actions/checkout@v5
       - uses: rhysd/action-setup-vim@v1
@@ -24,13 +47,14 @@ jobs:
 
   git-2-40:
     name: test (git 2.40)
+    needs: versions
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: rhysd/action-setup-vim@v1
         with:
           neovim: true
-          version: stable
+          version: ${{ needs.versions.outputs.v013 }}
       - name: Build git 2.40
         run: |
           sudo apt-get update && sudo apt-get install -y libcurl4-openssl-dev libexpat1-dev gettext libz-dev libssl-dev
@@ -45,6 +69,7 @@ jobs:
 
   parity:
     name: parity with upstream vim-fugitive
+    needs: versions
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -55,11 +80,12 @@ jobs:
       - uses: rhysd/action-setup-vim@v1
         with:
           neovim: true
-          version: stable
+          version: ${{ needs.versions.outputs.v013 }}
       - run: make parity UPSTREAM=upstream
 
   coverage:
     name: coverage (floors in .coverage-min.lua)
+    needs: versions
     runs-on: ubuntu-latest
     permissions:
       contents: write # commits raised floors to the PR's branch
@@ -76,10 +102,17 @@ jobs:
         with:
           repository: tpope/vim-fugitive
           path: upstream
+      # compat.lua's 0.11 branches count only when 0.11 runs the tests too;
+      # installed first, so `nvim` on PATH is the 0.13 below
+      - id: nvim011
+        uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: ${{ needs.versions.outputs.v011 }}
       - uses: rhysd/action-setup-vim@v1
         with:
           neovim: true
-          version: stable
+          version: ${{ needs.versions.outputs.v013 }}
       # posts the per-file table to the job summary; fails below a floor; on
       # this repository's PRs, raises the floors once all pass
       # the PR's base as GitHub has it now: in a stack of PRs the event names
@@ -89,12 +122,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           RAISE: ${{ env.OWN_PR == 'true' && '1' || '' }}
+          NVIM011: ${{ steps.nvim011.outputs.executable }}
         run: |
           base=
           if [ -n "$PR" ]; then
             base=origin/$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .base.ref)
           fi
-          make coverage UPSTREAM=upstream COVERAGE_BASE="$base" COVERAGE_RAISE="$RAISE"
+          make coverage UPSTREAM=upstream COVERAGE_ALSO="$NVIM011" COVERAGE_BASE="$base" COVERAGE_RAISE="$RAISE"
       # a push with GITHUB_TOKEN starts no workflow, so this cannot loop
       - name: commit raised floors
         if: env.OWN_PR == 'true'
@@ -129,6 +163,7 @@ jobs:
           if-no-files-found: ignore
 
   lint:
+    needs: versions
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -146,7 +181,7 @@ jobs:
       - uses: rhysd/action-setup-vim@v1
         with:
           neovim: true
-          version: stable
+          version: ${{ needs.versions.outputs.v013 }}
       - name: lua-language-server
         run: |
           mkdir -p /tmp/luals
@@ -156,6 +191,19 @@ jobs:
           /tmp/luals/bin/lua-language-server --check lua --configpath=$PWD/.luarc.json --checklevel=Warning --logpath=/tmp/luals-log | tee /tmp/luals.out
           # lua-language-server exits 0 even when it finds problems
           grep -q "no problems found" /tmp/luals.out
+      # and against the oldest supported runtime: no API newer than 0.11 unguarded
+      - id: nvim011
+        uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: ${{ needs.versions.outputs.v011 }}
+      - name: lua-language-server (0.11 runtime)
+        env:
+          NVIM011: ${{ steps.nvim011.outputs.executable }}
+        run: |
+          export VIMRUNTIME=$("$NVIM011" --headless --clean -c 'lua io.stdout:write(vim.env.VIMRUNTIME)' -c 'qa!')
+          /tmp/luals/bin/lua-language-server --check lua --configpath=$PWD/.luarc.json --checklevel=Warning --logpath=/tmp/luals-log011 | tee /tmp/luals011.out
+          grep -q "no problems found" /tmp/luals011.out
       # lengths against CONTRIBUTING's code style; fails on anything over a
       # limit that .style-allow doesn't keep
       - name: style

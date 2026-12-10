@@ -111,7 +111,7 @@ local function forget_on_wipe(buf, spec)
   end
   vim.b[buf].fugitive_which_key = true
   M._specs[buf] = { [spec] = true }
-  vim.api.nvim_create_autocmd("BufWipeout", {
+  require("nvim-fugitive.compat").autocmd("BufWipeout", {
     buffer = buf,
     once = true,
     callback = function()

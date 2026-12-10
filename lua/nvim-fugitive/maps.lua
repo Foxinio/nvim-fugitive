@@ -4,6 +4,7 @@
 ---Map tables come from `config.maps[buftype]`: `lhs -> action name`,
 ---`lhs -> function`, or `lhs -> false` (disabled).
 
+local compat = require("nvim-fugitive.compat")
 local M = {}
 
 ---@alias fugitive.Action fun()|{n?: fun(), x?: fun(), desc?: string}
@@ -25,7 +26,7 @@ function M.apply(buf, buftype, actions)
         for mode, fn in pairs(modes) do
           if mode == "n" or mode == "x" then
             table.insert(entry.modes, mode)
-            vim.keymap.set(mode, lhs, function()
+            compat.keymap(mode, lhs, function()
               -- git commands it starts are the user's (:FugitiveLog)
               require("nvim-fugitive.log").user(fn)
             end, {
@@ -61,7 +62,7 @@ function M.cfile_actions(buf)
     end
   end
   if not (vim.g.fugitive_no_maps and vim.g.fugitive_no_maps ~= 0) then
-    vim.keymap.set("c", "<C-R><C-F>", function()
+    compat.keymap("c", "<C-R><C-F>", function()
       local target = require("nvim-fugitive.api").cfile()
       return target and vim.fn.fnameescape(target) or vim.fn.expand("<cfile>")
     end, { buffer = buf, expr = true, desc = "fugitive: object under the cursor" })

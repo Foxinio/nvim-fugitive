@@ -3,6 +3,7 @@
 ---Blobs (`sha:path`, `:N:path`), trees and commits. Only what the diff,
 ---summary and navigation features need; `:Gedit` & co. are backlog.
 
+local compat = require("nvim-fugitive.compat")
 local object = require("nvim-fugitive.object")
 local repo_mod = require("nvim-fugitive.git.repo")
 local notify = require("nvim-fugitive.ui.notify")
@@ -300,7 +301,7 @@ local function setup_folds(buf)
     vim.wo[win][0].foldexpr = "v:lua.require'nvim-fugitive.buffers.reader'.foldexpr(v:lnum)"
     vim.wo[win][0].foldlevel = 99
   end
-  vim.api.nvim_create_autocmd("BufWinEnter", {
+  compat.autocmd("BufWinEnter", {
     buffer = buf,
     callback = function()
       vim.wo[0][0].foldmethod = "expr"
@@ -446,7 +447,7 @@ function M.setup_pager(buf, repo)
   for lhs, name in pairs(cfg.object) do
     local fn = name and (type(name) == "function" and name or actions[name])
     if fn and not pager_keys[lhs] then
-      vim.keymap.set(
+      compat.keymap(
         "n",
         lhs,
         fn,
