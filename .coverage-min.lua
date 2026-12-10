@@ -6,7 +6,7 @@ return {
   changes = 95, -- % of the code lines a PR changes
   files = {
     ["ftplugin/fugitive.lua"] = 85,
-    ["lua/nvim-fugitive/animation.lua"] = 98,
+    ["lua/nvim-fugitive/animation.lua"] = 99,
     ["lua/nvim-fugitive/api.lua"] = 96,
     ["lua/nvim-fugitive/buffers/blame.lua"] = 86,
     ["lua/nvim-fugitive/buffers/diffsplit.lua"] = 91,
