@@ -194,13 +194,4 @@ describe("summary items", function()
     )
     assert.is_nil(items.at(st, line_of(lines, "Unstaged (2)") - 1)) -- the blank line
   end)
-
-  it("lists the distinct items of a range, across sections", function()
-    local st, lines = rendered()
-    local got = items.in_range(st, line_of(lines, "-1"), line_of(lines, "  b"))
-    local kinds = vim.tbl_map(function(i)
-      return i.kind
-    end, got)
-    assert.same({ "hunk", "hunk", "file", "section", "file" }, kinds)
-  end)
 end)

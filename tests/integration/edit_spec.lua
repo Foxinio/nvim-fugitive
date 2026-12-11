@@ -111,6 +111,48 @@ describe(":Gedit family", function()
     local _ = log
   end)
 
+  it(":Gsplit - reuses the output buffer; - without output warns", function()
+    local output = require("nvim-fugitive.ui.output")
+    local get = output.get
+    output.get = function()
+      return nil
+    end
+    local log, restore = H.capture_notify()
+    vim.cmd("Gedit -")
+    output.get = get
+    assert.truthy(log[1].msg:match("no :Git output"))
+    local before = output.get(1)
+    vim.cmd("Git --no-pager log --oneline")
+    H.wait(function()
+      local e = output.get(1)
+      return e ~= before and not e.running
+    end)
+    restore()
+    vim.cmd("Gsplit -")
+    local buf = vim.api.nvim_get_current_buf()
+    vim.cmd("Gtabedit -")
+    assert.equals(buf, vim.api.nvim_get_current_buf())
+    assert.equals(2, #vim.api.nvim_list_tabpages())
+  end)
+
+  it("default objects of index, commit and tree buffers; no repository", function()
+    vim.cmd("Gedit :0:a.txt")
+    -- an index buffer's default is the work-tree file
+    vim.cmd("Gedit")
+    assert.equals(repo:path("a.txt"), vim.api.nvim_buf_get_name(0))
+    vim.cmd("Gedit HEAD^{tree}")
+    vim.cmd("Gedit")
+    assert.equals("fugitive", vim.bo.filetype)
+    vim.cmd("cd " .. H.tmpdir())
+    vim.cmd("enew")
+    local log, restore = H.capture_notify()
+    vim.cmd("Gedit HEAD")
+    vim.cmd("Gread")
+    vim.cmd("Gwrite")
+    restore()
+    assert.equals(3, #log)
+  end)
+
   it("errors on unknown objects", function()
     local log, restore = H.capture_notify()
     vim.cmd("Gedit :/no-such-message")

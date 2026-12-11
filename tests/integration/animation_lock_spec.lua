@@ -1,7 +1,7 @@
 local animation = require("nvim-fugitive.animation")
 
 -- Only index.lock holds the animation: update() polls until it goes. Driven
--- by hand here so every branch runs whatever the timing (the integration
+-- by hand here so every branch runs whatever the timing (the other integration
 -- tests reach these lines only when a lock outlives a refresh).
 describe("animation held by index.lock", function()
   local git_dir
