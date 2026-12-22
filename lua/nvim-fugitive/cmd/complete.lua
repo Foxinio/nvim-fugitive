@@ -100,6 +100,34 @@ function M.refs(r)
   return list
 end
 
+---Branches to check out by name: local ones, then remote branches under
+---the name `git checkout`/`git switch` turns into a local tracking branch
+---(one remote has it and no local branch does).
+---@param r fugitive.Repo
+---@return string[]
+function M.branches(r)
+  local list = r:lines({ "for-each-ref", "--format=%(refname:short)", "refs/heads" }) or {}
+  local have, count, order = {}, {}, {}
+  for _, b in ipairs(list) do
+    have[b] = true
+  end
+  local remotes = r:lines({ "for-each-ref", "--format=%(refname:lstrip=3)", "refs/remotes" })
+  for _, b in ipairs(remotes or {}) do
+    if b ~= "HEAD" and not have[b] then
+      if not count[b] then
+        table.insert(order, b)
+      end
+      count[b] = (count[b] or 0) + 1
+    end
+  end
+  for _, b in ipairs(order) do
+    if count[b] == 1 then
+      table.insert(list, b)
+    end
+  end
+  return list
+end
+
 ---Repo paths, relative to the work tree root.
 ---@param r fugitive.Repo
 ---@param lead string
@@ -222,6 +250,10 @@ function M.git(lead, cmdline, pos)
       )
     end
     return filter(vim.list_extend(remotes, M.refs(r)), lead)
+  end
+  if (sub == "checkout" or sub == "switch") and not lead:find(":", 1, true) then
+    -- a branch by its own name first: "origin/topic" would detach HEAD
+    return filter(vim.list_extend(M.branches(r), M.objects(r, lead)), lead)
   end
   return M.objects(r, lead)
 end
