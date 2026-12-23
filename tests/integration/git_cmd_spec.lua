@@ -520,6 +520,35 @@ describe("completion", function()
     assert.truthy(vim.tbl_contains(vim.fn.getcompletion("Git rest", "cmdline"), "restore-discard"))
   end)
 
+  it("offers a remote branch by its own name first for checkout and switch", function()
+    local origin = H.repo({ files = { f = "x\n" } })
+    origin:git("branch", "review-me")
+    origin:git("branch", "shared")
+    local other = H.repo({ files = { g = "y\n" } })
+    other:git("branch", "shared")
+    local clone = H.clone(origin)
+    -- a second remote with "shared" too: git cannot guess which, so no bare name
+    clone:git("remote", "add", "other", other.root)
+    clone:git("fetch", "-q", "other")
+    vim.cmd("cd " .. clone.root)
+    vim.cmd("enew") -- not a buffer that remembers the last test's repo
+    local c = require("nvim-fugitive.cmd.complete")
+    assert.same({ "review-me" }, c.git("rev", "Git checkout rev", 16))
+    assert.same({ "origin/review-me" }, c.git("origin/rev", "Git checkout origin/rev", 23))
+    assert.equals("review-me", c.git("rev", "Git switch rev", 14)[1])
+    local shared = c.git("sha", "Git checkout sha", 16)
+    assert.is_false(vim.tbl_contains(shared, "shared"))
+    assert.same({ "other/shared" }, c.git("other/sha", "Git checkout other/sha", 22))
+    -- a local branch is listed once, and HEAD of a remote is not a branch
+    local all = c.git("", "Git checkout ", 13)
+    assert.equals(1, #vim.tbl_filter(function(b)
+      return b == "main"
+    end, all))
+    assert.same({ "main", "review-me" }, { all[1], all[2] })
+    -- rev:path still completes paths
+    assert.truthy(vim.tbl_contains(c.git("HEAD:", "Git checkout HEAD:", 18), "HEAD:f"))
+  end)
+
   it("completes global flags, stash, remotes, dirs, siblings, grep, browse and discards", function()
     local repo = H.repo({
       files = { ["dir/file.txt"] = "x\n", ["dir/sub/deep.txt"] = "d\n", ["top.txt"] = "t\n" },
