@@ -80,6 +80,16 @@ describe("gitsigns on fugitive:// buffers", function()
         end
       end
     end, "the gitsigns diff panel")
+    vim.cmd("checkhealth nvim-fugitive")
+    local buf = vim.api.nvim_get_current_buf()
+    local function text()
+      return table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+    end
+    H.wait(function()
+      return text():find("Integrations (all optional)", 1, true) ~= nil
+    end, "the health report")
+    assert.truthy(text():find("gitsigns.nvim runs :Git diff", 1, true))
+    vim.cmd("bwipeout!")
     require("nvim-fugitive").setup({})
   end)
 end)
