@@ -20,7 +20,7 @@ local M = {}
 ---@field watch {enabled: boolean, debounce: integer, recheck: integer, settle_quiet: integer}
 ---@field long_running string[] subcommands that run as overseer tasks
 ---@field browse {hosts: table<string, string>, providers: table<string, function>}
----@field integrations {telescope: boolean, overseer: boolean, gitsigns: boolean, which_key: boolean|table<string, boolean>}
+---@field integrations {telescope: boolean, overseer: boolean, gitsigns: boolean|{delegate?: string[]}, which_key: boolean|table<string, boolean>}
 ---@field summary {window: "split"|"vsplit"|"tab"|"current", size: number|false, log_limit: integer, tree: boolean, compact: boolean, paths: "name"|"full", status: fugitive.StatusStyle, hints: boolean, target: "window-picker"|"builtin"|"upstream", animation: "simple"|"none"|"complex", block_input: boolean}
 ---@field args table<string, string[]> default arguments per subcommand ("sub" or "sub word")
 
@@ -278,6 +278,8 @@ M.defaults = {
   browse = { hosts = {}, providers = {} },
   -- which_key: true, false, or per buffer type: true labels, false hides
   -- ({ summary, object, blame, pager, conflict = true })
+  -- gitsigns: true, false, or { delegate = { "diff", "blame" } } to run
+  -- those :Git subcommands through gitsigns (others still use fugitive)
   integrations = { telescope = true, overseer = true, gitsigns = true, which_key = true },
   summary = {
     window = "split",

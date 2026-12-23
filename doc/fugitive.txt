@@ -94,7 +94,8 @@ Calling setup is optional; without it the defaults below apply. >lua
     long_running = { "pull", "fetch", "push", "clone",
                      "submodule update", "lfs" },
     browse = { hosts = {}, providers = {} },  -- |fugitive-browse|
-    integrations = { telescope = true, overseer = true, gitsigns = true,
+    integrations = { telescope = true, overseer = true,
+                     gitsigns = true,   -- |fugitive-gitsigns-delegate|
                      which_key = true },
     summary = { window = "split", size = 0.2, log_limit = 256, tree = true,
                 compact = true, paths = "full",
@@ -1058,6 +1059,21 @@ With gitsigns installed they use its hunks. Without it fugitive compares
 the buffer (including unsaved changes) with the index itself: staging
 writes the buffer's version of the hunk to the index, resetting puts the
 index lines back into the buffer.
+
+                                                 *fugitive-gitsigns-delegate*
+`:Git diff` and `:Git blame` can be handed to gitsigns instead: list them
+in `delegate` (`gitsigns = true` delegates nothing): >lua
+  require("nvim-fugitive").setup({
+    integrations = { gitsigns = { delegate = { "diff", "blame" } } },
+  })
+<
+`:Git diff [{rev}|{a}..{b}] [-- {paths}]` opens gitsigns' diff panel, also
+with its own `--unified` and `--diff={mode}`. `:Git blame` and `:Git blame
+{current file}` open gitsigns' blame. An alias of either is delegated too.
+Anything else runs as usual, without a message: other flags (`--stat`,
+`--cached`, `-L`), two revisions, another file, `:Git!` and shell syntax.
+Without gitsigns installed fugitive runs them itself, warns once per
+command, and |:checkhealth| reports it.
 
                                                          *fugitive-which-key*
 which-key.nvim ~

@@ -61,4 +61,25 @@ describe("gitsigns on fugitive:// buffers", function()
     end, "staged signs in the index")
     assert.same({ 7 }, signed(index, "GitSignsStagedChange"))
   end)
+
+  it("opens its diff panel for a delegated :Git diff", function()
+    if not has_gitsigns then
+      pending("gitsigns.nvim is not in " .. deps .. " (make deps)")
+      return
+    end
+    local repo = H.repo({ files = { f = "a\n" } })
+    repo:write("f", "b\n")
+    vim.cmd("cd " .. repo.root)
+    vim.cmd("edit f")
+    require("nvim-fugitive").setup({ integrations = { gitsigns = { delegate = { "diff" } } } })
+    vim.cmd("Git diff")
+    H.wait(function()
+      for _, b in ipairs(vim.api.nvim_list_bufs()) do
+        if vim.bo[b].filetype == "gitsigns-diff" then
+          return true
+        end
+      end
+    end, "the gitsigns diff panel")
+    require("nvim-fugitive").setup({})
+  end)
 end)

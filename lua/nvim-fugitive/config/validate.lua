@@ -201,6 +201,38 @@ local function which_key(opts)
   end
 end
 
+local function gitsigns(opts)
+  local gs = opts.integrations and opts.integrations.gitsigns
+  if gs == nil or type(gs) == "boolean" then
+    return
+  end
+  if type(gs) ~= "table" then
+    error("fugitive: integrations.gitsigns must be a boolean or a table, not " .. vim.inspect(gs))
+  end
+  for key in pairs(gs) do
+    if key ~= "delegate" then
+      error("fugitive: integrations.gitsigns." .. tostring(key) .. ": unknown option (delegate)")
+    end
+  end
+  local ok = require("nvim-fugitive.integrations.gitsigns").delegatable
+  if gs.delegate ~= nil then
+    if not vim.islist(gs.delegate) then
+      error(
+        "fugitive: integrations.gitsigns.delegate must be a list, not " .. vim.inspect(gs.delegate)
+      )
+    end
+    for _, sub in ipairs(gs.delegate) do
+      if not ok[sub] then
+        error(
+          "fugitive: integrations.gitsigns.delegate: "
+            .. vim.inspect(sub)
+            .. " can't be delegated (diff, blame)"
+        )
+      end
+    end
+  end
+end
+
 ---Raise an error for the first invalid option in `opts`.
 ---@param opts table
 function M.check(opts)
@@ -211,6 +243,7 @@ function M.check(opts)
   summary(opts)
   limits(opts)
   which_key(opts)
+  gitsigns(opts)
 end
 
 return M
