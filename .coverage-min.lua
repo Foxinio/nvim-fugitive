@@ -2,7 +2,7 @@
 -- raises them when coverage rises; lower one only by hand, with the reason
 -- in the PR.
 return {
-  total = 90,
+  total = 91,
   changes = 95, -- % of the code lines a PR changes
   files = {
     ["ftplugin/fugitive.lua"] = 85,
@@ -48,11 +48,11 @@ return {
     ["lua/nvim-fugitive/git/exec.lua"] = 92,
     ["lua/nvim-fugitive/git/repo.lua"] = 89,
     ["lua/nvim-fugitive/git/status.lua"] = 95,
-    ["lua/nvim-fugitive/health.lua"] = 86,
+    ["lua/nvim-fugitive/health.lua"] = 87,
     ["lua/nvim-fugitive/hunks.lua"] = 84,
     ["lua/nvim-fugitive/init.lua"] = 82,
     ["lua/nvim-fugitive/integrations/browse/init.lua"] = 81,
-    ["lua/nvim-fugitive/integrations/gitsigns.lua"] = 84,
+    ["lua/nvim-fugitive/integrations/gitsigns.lua"] = 94,
     ["lua/nvim-fugitive/integrations/overseer.lua"] = 85,
     ["lua/nvim-fugitive/integrations/telescope/init.lua"] = 80,
     ["lua/nvim-fugitive/integrations/telescope/pickers.lua"] = 84,

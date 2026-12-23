@@ -492,6 +492,11 @@ function M.run(args, opts)
     return nil
   end
 
+  -- subcommands the user hands to gitsigns (:Git! still runs git)
+  if not opts.bang and require("nvim-fugitive.integrations.gitsigns").try(repo, args) then
+    return nil
+  end
+
   if opts.bang then
     return M.run_background(repo, args, { on_done = opts.on_done })
   end

@@ -350,6 +350,18 @@ local function integrations()
       h.ok(name .. ": installed and used")
     end
   end
+  local delegates = require("nvim-fugitive.integrations.gitsigns").delegates()
+  if #delegates > 0 then
+    local list = table.concat(delegates, ", ")
+    if not installed("gitsigns") then
+      h.warn(
+        "integrations.gitsigns.delegate lists " .. list .. ", but gitsigns.nvim is not installed",
+        "Install gitsigns.nvim or remove them from integrations.gitsigns.delegate; until then fugitive runs them."
+      )
+    elseif enabled.gitsigns ~= false then
+      h.ok("gitsigns.nvim runs :Git " .. list)
+    end
+  end
   if not installed("ansi-colorize") then
     h.info("term-color-parser.nvim: not installed; the float shows git output without colours")
   elseif require("nvim-fugitive.ui.ansi").available() then
