@@ -19,7 +19,7 @@ return {
     ["lua/nvim-fugitive/buffers/summary/actions/navigate.lua"] = 94,
     ["lua/nvim-fugitive/buffers/summary/actions/open.lua"] = 83,
     ["lua/nvim-fugitive/buffers/summary/actions/registry.lua"] = 86,
-    ["lua/nvim-fugitive/buffers/summary/actions/stage.lua"] = 87,
+    ["lua/nvim-fugitive/buffers/summary/actions/stage.lua"] = 90,
     ["lua/nvim-fugitive/buffers/summary/actions/util.lua"] = 100,
     ["lua/nvim-fugitive/buffers/summary/colors.lua"] = 91,
     ["lua/nvim-fugitive/buffers/summary/fold.lua"] = 100,
