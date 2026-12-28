@@ -22,6 +22,13 @@ local function held(repo)
     and require("nvim-fugitive.animation").active(repo.git_dir)
 end
 
+---Where staging or unstaging moves the cursor.
+---@class fugitive.PendingCursor
+---@field section string the section the files or hunks leave
+---@field paths table<string, true> the files
+---@field target {section: string, path: string}? the file to go to once they are gone from it
+---@field hunk {index: integer, count: integer}? whole hunks of one file: the first one's index, and how many the file had
+
 ---@class fugitive.SummaryState
 ---@field repo fugitive.Repo
 ---@field info fugitive.LineInfo[]
@@ -32,7 +39,7 @@ end
 ---@field tick integer completed renders
 ---@field snap fugitive.Snapshot?
 ---@field waiters fun()[]? callbacks waiting for the running refresh
----@field pending_cursor {section: string, paths: table<string, true>, target: {section: string, path: string}?}? where staging/unstaging files moves the cursor
+---@field pending_cursor fugitive.PendingCursor?
 
 ---@type table<integer, fugitive.SummaryState>
 M._state = {}
@@ -106,6 +113,43 @@ local function find_identity(info, id)
   end
 end
 
+---The line staging or unstaging moves the cursor to, once this render shows
+---what moved as gone: for files (or the hunks emptying them) the next file of
+---the section they left; for hunks of a file that keeps others, the hunk that
+---took their place, else the one above.
+---@param st fugitive.SummaryState
+---@param info fugitive.LineInfo[]
+---@return integer? lnum
+local function take_pending(st, info)
+  local pending = st.pending_cursor
+  if not pending then
+    return nil
+  end
+  local target, hunk = pending.target, pending.hunk
+  local gone, target_line = true, nil
+  local hunk_lines = {}
+  for lnum, i in ipairs(info) do
+    local left = i.entry and i.section == pending.section and pending.paths[i.entry.path]
+    if i.kind == "file" then
+      if left then
+        gone = false
+      elseif target and i.section == target.section and i.entry.path == target.path then
+        target_line = lnum
+      end
+    elseif i.kind == "hunk" and left then
+      table.insert(hunk_lines, lnum)
+    end
+  end
+  if gone then
+    st.pending_cursor = nil
+    return target_line
+  end
+  if hunk and #hunk_lines > 0 and #hunk_lines < hunk.count then
+    st.pending_cursor = nil
+    return hunk_lines[math.min(hunk.index, #hunk_lines)]
+  end
+end
+
 ---Write lines + info into the buffer, preserving cursor positions.
 ---@param buf integer
 ---@param st fugitive.SummaryState
@@ -143,28 +187,7 @@ local function apply(buf, st, snap)
     vim.bo[buf].modified = false
   end
   require("nvim-fugitive.buffers.summary.highlight").apply(buf, info)
-  -- after staging/unstaging files (or the hunks emptying them): on to the
-  -- next file of the section they left, once this render shows them gone
-  local moved_to
-  local pending = st.pending_cursor
-  if pending then
-    local gone = true
-    local target = pending.target
-    for lnum, i in ipairs(info) do
-      if i.kind == "file" then
-        if i.section == pending.section and pending.paths[i.entry.path] then
-          gone = false
-        elseif target and i.section == target.section and i.entry.path == target.path then
-          moved_to = lnum
-        end
-      end
-    end
-    if gone then
-      st.pending_cursor = nil
-    else
-      moved_to = nil
-    end
-  end
+  local moved_to = take_pending(st, info)
   for win, c in pairs(cursors) do
     local lnum = moved_to or find_identity(info, c.id) or math.min(c.lnum, #lines)
     pcall(vim.api.nvim_win_set_cursor, win, { math.max(1, lnum), c.col })
