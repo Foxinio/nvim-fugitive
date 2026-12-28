@@ -281,6 +281,10 @@ maps). Maps inside fugitive's own buffers are always set.
                         right or bottom. Focus moves to the new window. A
                         diff already open in the tab (two- or three-way)
                         is closed first.
+                        Closing any window of a diff closes its others. The
+                        work tree file stays when the tab has no other window,
+                        and a window that shows another buffer by then is left
+                        alone. To keep the file open, end the diff with `dq`.
 :Gdiffsplit! [object]   Like above but keep focus. During a merge conflict,
                         open the three-way layout, see |fugitive-conflicts|.
 :Gvdiffsplit [object]   Always split vertically.
@@ -624,9 +628,9 @@ Navigation maps ~
 Diff maps ~
   dd  dv  ds  dh  Run |:Gdiffsplit| (vertical or horizontal) on the file,
                   in the window <CR> would replace (|fugitive-summary-target|).
-                  On an unmerged file this opens the three-way layout, whose
-                  three windows close together. A new diff replaces the one
-                  already open: at most one is open at once.
+                  On an unmerged file this opens the three-way layout. The
+                  windows of a diff close together. A new diff replaces the
+                  one already open: at most one is open at once.
   dp              Show `git diff` of the file in the pager float.
   dq              Close the diff windows.
 
