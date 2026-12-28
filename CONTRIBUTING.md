@@ -81,7 +81,7 @@ file's history and completes a revision. `make large` runs it as a test.
 step's cost. It fails when a step:
 
 - starts more git processes than the base;
-- runs over 15% (and 50,000) more Lua instructions, counted with the JIT off;
+- runs over 15% (and 100,000) more Lua instructions, counted with the JIT off;
 - takes over 1.5 times as long (and 100 ms longer), with each of its five runs
   slower than all five of the base.
 

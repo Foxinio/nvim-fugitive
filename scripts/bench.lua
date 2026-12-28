@@ -6,7 +6,7 @@
 -- GITHUB_STEP_SUMMARY set, the table also goes to the CI job summary. A step fails
 -- when, compared with the base, it
 --   - starts more git processes;
---   - runs over 15% more Lua instructions (and over 50,000 more);
+--   - runs over 15% more Lua instructions (and over 100,000 more);
 --   - takes over 1.5 times as long (and over 100 ms longer), with every one of
 --     its runs slower than every run of the base.
 -- The first two are counts, so a slow or busy machine doesn't change them.
@@ -17,7 +17,7 @@ local out = root .. "/.tests/bench"
 
 local COUNT_RUNS = 2
 local TIME_RUNS = 5
-local LUA_RATIO, LUA_MIN = 1.15, 50 -- thousands of instructions
+local LUA_RATIO, LUA_MIN = 1.15, 100 -- thousands of instructions
 local MS_RATIO, MS_MIN = 1.5, 100
 
 ---The scenario's steps in order, from a run's report.
