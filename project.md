@@ -398,6 +398,8 @@ Key principles:
 ### 7.1 CI & tooling
 - GitHub Actions matrix: Neovim 0.11 stable + nightly on Linux (nothing in
   the plugin is OS-specific); a job pinned to git 2.40.
+- A session in git's own repository, benchmarked against the PR's base by
+  counts (git processes, Lua instructions) rather than by time alone.
 - stylua + selene/luacheck gates.
 - LuaCATS annotations everywhere, checked with `lua-language-server --check`.
 

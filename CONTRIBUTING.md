@@ -19,6 +19,8 @@ make test     # unit + integration suites (plenary-busted, headless, one Neovim 
 make unit     # tests/unit only: pure modules, no buffers
 make integration
 make parity   # compare with upstream vim-fugitive: UPSTREAM=../vim-fugitive
+make large    # tests/large: a session in git's own repository (cloned into .deps/, 330 MB)
+make bench    # what that session costs compared with BENCH_BASE=origin/main
 make coverage # line coverage by integration tests (luacov): UPSTREAM=... adds parity
 make lint     # stylua --check, selene, lua-language-server on lua/
 make format   # stylua
@@ -67,6 +69,30 @@ make parity UPSTREAM=../vim-fugitive UPDATE_FIXTURES=1
 The regular integration suite compares ours against that fixture, so it
 does not need upstream.
 
+## Large repository
+
+`tests/large/scenario.lua` is an everyday session in a big repository: git's
+own at v2.50.0 (4,600 files, 77,000 commits), with 1,053 changed files. It
+opens the summary, expands diffs, stages, unstages, commits, blames, lists a
+file's history and completes a revision. `make large` runs it as a test.
+
+`make bench` runs the same session on your working tree and on `BENCH_BASE`
+(default `origin/main`), on the same machine, and prints a table of each
+step's cost. It fails when a step:
+
+- starts more git processes than the base;
+- runs over 15% (and 100,000) more Lua instructions, counted with the JIT off;
+- takes over 1.5 times as long (and 100 ms longer), with each of its five runs
+  slower than all five of the base.
+
+The counts are nearly the same on every run, whatever the machine. The time
+is not, on CI least of all, so there only a big slowdown counts; it is there
+for what the counts miss, such as a git command that got slower.
+
+CI runs both in the `large repository` job, the benchmark on PRs only, against
+the PR's base. When a change is worth its cost, say so in the PR: the job
+stays red on that PR, and the next one compares with the new base.
+
 ## Layout
 
 ```
@@ -85,7 +111,7 @@ lua/nvim-fugitive/
 lua/telescope/_extensions/fugitive.lua
 autoload/fugitive.vim      fugitive#Head() & co. for statusline plugins
 doc/fugitive.txt           the user manual (handwritten)
-tests/{unit,integration,parity,fixtures}/
+tests/{unit,integration,parity,large,fixtures}/
 ```
 
 Principles (see [project.md](project.md) §6): one git execution layer
@@ -196,9 +222,10 @@ same comment on every push. To see it locally:
 Small commits, one topic each, with tests and `doc/fugitive.txt` updated in
 the same commit. `make test` and `make lint` must pass. CI runs the suites
 on the newest patch release of Neovim 0.11, 0.12 and 0.13, and on nightly
-(Linux); a job pinned to git 2.40; the parity harness; coverage, which runs
-the integration suite on both 0.11 and 0.13; and lint, against both the 0.11
-and the 0.13 runtime.
+(Linux); a job pinned to git 2.40; the parity harness; the large repository
+session, with its benchmark on PRs; coverage, which runs the integration
+suite on both 0.11 and 0.13; and lint, against both the 0.11 and the 0.13
+runtime.
 
 Code that differs between Neovim releases goes through
 `lua/nvim-fugitive/compat.lua`: buffer-local maps (`compat.keymap`),

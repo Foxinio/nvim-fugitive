@@ -4,7 +4,9 @@ local deps = vim.env.FUGITIVE_TEST_DEPS or (root .. "/.deps")
 
 -- keep Neovim's own lib dir (bundled treesitter parsers) like a real install
 local libdir = vim.fn.fnamemodify(vim.v.progpath, ":p:h:h") .. "/lib/nvim"
-vim.opt.runtimepath = { root, deps .. "/plenary.nvim", vim.env.VIMRUNTIME, libdir }
+-- `make bench` measures another checkout of the plugin with these tests
+local plugin = vim.env.FUGITIVE_TEST_PLUGIN or root
+vim.opt.runtimepath = { plugin, deps .. "/plenary.nvim", vim.env.VIMRUNTIME, libdir }
 vim.opt.packpath = {}
 vim.opt.swapfile = false
 vim.opt.shadafile = "NONE"
