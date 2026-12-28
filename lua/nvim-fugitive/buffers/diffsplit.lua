@@ -89,30 +89,44 @@ local function open_side(url, mods)
   return win
 end
 
----The three windows of a merge layout close together: closing any one of
----them closes the other two (`dq` unlinks them first).
----@param wins integer[]
-local function link_windows(wins)
-  local name = "fugitive_merge_" .. wins[2]
+---The windows of a diff close together: closing any one of them closes the
+---others (`dq` unlinks them first). `file_win` goes last, so it is the one
+---kept when the tab has no other window. A window that shows another buffer
+---by then has left the diff: it neither closes the others nor closes with them.
+---@param sides integer[]
+---@param file_win integer
+local function link_windows(sides, file_win)
+  local wins = vim.list_extend({}, sides)
+  table.insert(wins, file_win)
+  local bufs = {}
+  for _, win in ipairs(wins) do
+    bufs[win] = vim.api.nvim_win_get_buf(win)
+  end
+  local function in_diff(win)
+    return vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == bufs[win]
+  end
+  local function close_all()
+    for _, win in ipairs(wins) do
+      if
+        in_diff(win)
+        and #vim.api.nvim_tabpage_list_wins(vim.api.nvim_win_get_tabpage(win)) > 1
+      then
+        pcall(vim.api.nvim_win_close, win, false)
+      end
+    end
+  end
+  local name = "fugitive_diff_link_" .. file_win
   local group = vim.api.nvim_create_augroup(name, { clear = true })
   for _, win in ipairs(wins) do
-    vim.w[win].fugitive_merge_group = name
+    vim.w[win].fugitive_diff_link = name
     vim.api.nvim_create_autocmd("WinClosed", {
       group = group,
       pattern = tostring(win),
       callback = function()
-        pcall(vim.api.nvim_del_augroup_by_id, group)
-        vim.schedule(function()
-          for _, other in ipairs(wins) do
-            if
-              other ~= win
-              and vim.api.nvim_win_is_valid(other)
-              and #vim.api.nvim_tabpage_list_wins(vim.api.nvim_win_get_tabpage(other)) > 1
-            then
-              pcall(vim.api.nvim_win_close, other, false)
-            end
-          end
-        end)
+        if in_diff(win) then
+          pcall(vim.api.nvim_del_augroup_by_id, group)
+          vim.schedule(close_all)
+        end
       end,
     })
   end
@@ -150,7 +164,7 @@ local function split_conflict(repo, rel, buf, cur_win, opts, mods_extra)
   map(buf, "d3o", "<Cmd>diffget " .. tbuf .. "<Bar>diffupdate<CR>")
   diffthis(cur_win)
   vim.b[buf].fugitive_diff_3way = true
-  link_windows({ ow, cur_win, tw })
+  link_windows({ ow, tw }, cur_win)
   tag_group({ ow, cur_win, tw })
   vim.cmd("wincmd =")
 end
@@ -226,6 +240,11 @@ function M.split(opts)
     vim.bo.bufhidden = "wipe"
   end
   diffthis(cur_win)
+  if target_is_worktree then
+    link_windows({ cur_win }, win)
+  else
+    link_windows({ win }, cur_win)
+  end
   tag_group({ win, cur_win })
   -- like upstream: focus the new window unless ! (keep focus) was given
   vim.api.nvim_set_current_win(opts.keep_focus and cur_win or win)
@@ -238,14 +257,14 @@ local function is_side(win)
   return side ~= nil and side == vim.api.nvim_win_get_buf(win)
 end
 
----Unlink the merge layouts of the current tab, so closing some of their
+---Unlink the diffs of the current tab, so closing some of their
 ---windows does not close the others with them.
-local function unlink_merge_groups()
+local function unlink_diffs()
   for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-    local group = vim.w[win].fugitive_merge_group
+    local group = vim.w[win].fugitive_diff_link
     if group then
       pcall(vim.api.nvim_del_augroup_by_name, group)
-      vim.w[win].fugitive_merge_group = nil
+      vim.w[win].fugitive_diff_link = nil
     end
   end
 end
@@ -255,7 +274,7 @@ end
 ---diffoff what our diffthis set.
 ---@param keep integer window the new diff goes in
 function M.close_others(keep)
-  unlink_merge_groups()
+  unlink_diffs()
   for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
     if win ~= keep and vim.api.nvim_win_is_valid(win) and is_side(win) then
       pcall(vim.api.nvim_win_close, win, false)
@@ -276,7 +295,7 @@ function M.close()
   ---@type integer?
   local cur = vim.api.nvim_get_current_win()
   -- closing the sides here must not close the work tree window with them
-  unlink_merge_groups()
+  unlink_diffs()
   for _, win in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
     if vim.api.nvim_win_is_valid(win) and is_side(win) then
       if win == cur then
@@ -334,7 +353,7 @@ function M.collapse(win)
   if not g then
     return
   end
-  unlink_merge_groups()
+  unlink_diffs()
   for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
     if w ~= win and vim.w[w].fugitive_diff_group == g then
       pcall(vim.api.nvim_win_close, w, false)
