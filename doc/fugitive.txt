@@ -385,10 +385,12 @@ writes after it, and a refresh that finds nothing new leaves the buffer
 untouched. While a summary is on screen the watcher also rechecks every
 `watch.recheck` ms (5000; 0 turns it off), so a change it missed still
 shows within seconds. The cursor stays on the same item, except after staging or
-unstaging whole files, or a hunk that leaves its file with no change in its
-section: it moves on to the next file of the section they left, else the
-previous one, else (the section is empty now) the first file of the next
-section the files do not land in. Whole files that move are folded.
+unstaging:
+- a hunk: it moves on to the next hunk of the file, else to the one above;
+- whole files, or the last hunk a file has in its section: it moves on to the
+  next file of the section they left, else the previous one, else (the section
+  is empty now) the first file of the next section the files do not land in.
+Whole files that move are folded.
 
                                                 *fugitive-summary-animation*
 While git changes the repository, during a rebase, a merge or a commit, the

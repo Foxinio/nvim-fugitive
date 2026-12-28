@@ -359,6 +359,42 @@ local function fold_moved(st, items)
   return paths
 end
 
+---Whether a selected hunk is staged or unstaged with all of its changes.
+---@param sel {hunk: fugitive.Hunk, lines?: table<integer, boolean>}
+local function whole_hunk(sel)
+  if not sel.lines then
+    return true
+  end
+  for idx, l in ipairs(sel.hunk.lines) do
+    if l:match("^[+-]") and not sel.lines[idx] then
+      return false
+    end
+  end
+  return true
+end
+
+---Where the cursor goes among the hunks a file keeps in its section once
+---whole hunks of it left: `index` is the first one's, which the next hunk
+---takes over; `count` is how many the file had. Nil when only part of a hunk
+---moves (the cursor stays in it).
+---@param item fugitive.Selection
+---@return {index: integer, count: integer}?
+local function hunk_after_move(item)
+  if item.type ~= "patch" then
+    return nil
+  end
+  for _, sel in ipairs(item.hunks) do
+    if not whole_hunk(sel) then
+      return nil
+    end
+  end
+  for index, hunk in ipairs(item.file.hunks) do
+    if hunk == item.hunks[1].hunk then
+      return { index = index, count = #item.file.hunks }
+    end
+  end
+end
+
 ---Where the cursor goes once files (or the hunks emptying them) left their
 ---section: the next file of that section, else the previous one, else the
 ---first file of another section the files do not land in (the next ones
@@ -367,7 +403,7 @@ end
 ---@param items table[]
 ---@param l1 integer
 ---@param l2 integer
----@return {section: string, paths: table<string, true>, target: {section: string, path: string}?}?
+---@return fugitive.PendingCursor?
 local function cursor_after_move(st, items, l1, l2)
   local section
   local moved = {}
@@ -452,8 +488,11 @@ local function do_cmds(buf, builder, visual)
     return
   end
   fold_moved(st, items)
-  st.pending_cursor = cursor_after_move(st, items, l1, l2)
-  local pending = st.pending_cursor
+  local pending = cursor_after_move(st, items, l1, l2)
+  if pending then
+    pending.hunk = hunk_after_move(items[1])
+  end
+  st.pending_cursor = pending
   M.run_chain(st.repo, cmds, function()
     -- drop it once the summary shows the result (or the command failed)
     summary().refresh(buf, function()
