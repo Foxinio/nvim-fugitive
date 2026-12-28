@@ -83,6 +83,27 @@ jobs:
           version: ${{ needs.versions.outputs.v013 }}
       - run: make parity UPSTREAM=upstream
 
+  # an everyday session in git's own repository (4,600 files, 77,000 commits);
+  # on a PR, also what it costs against the PR's base
+  large-repo:
+    name: large repository
+    needs: versions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2 # a PR's merge commit and the base it merges into
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          neovim: true
+          version: ${{ needs.versions.outputs.v013 }}
+      - run: make large
+      # base and PR run in turns on this same machine; the table is in the job
+      # summary, and scripts/bench.lua says what fails it
+      - name: benchmark against the base
+        if: github.event_name == 'pull_request'
+        run: make bench BENCH_BASE=HEAD^1
+
   coverage:
     name: coverage (floors in .coverage-min.lua)
     needs: versions

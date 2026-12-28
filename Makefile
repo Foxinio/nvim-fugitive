@@ -15,7 +15,7 @@ INIT    := tests/minimal_init.lua
 BUSTED   = $(call BUSTED_WITH,$(NVIM),$(1))
 BUSTED_WITH = sh scripts/test.sh $(1) $(INIT) $(2)
 
-.PHONY: test unit integration parity coverage style lint format deps clean
+.PHONY: test unit integration parity large bench coverage style lint format deps clean
 
 test: unit integration
 
@@ -30,6 +30,22 @@ integration: deps
 UPSTREAM ?= ../vim-fugitive
 parity: deps
 	UPSTREAM=$(abspath $(UPSTREAM)) FIXTURES=$(abspath tests/fixtures) $(call BUSTED,tests/parity)
+
+# An everyday session in a big repository (tests/large/scenario.lua): git's
+# own, 330 MB with its history, cloned once.
+LARGE_REPO ?= $(DEPS)/git
+large: deps $(LARGE_REPO)
+	LARGE_REPO=$(abspath $(LARGE_REPO)) $(call BUSTED,tests/large)
+
+# The same session measured, this checkout against BENCH_BASE; fails when it
+# got clearly more expensive (scripts/bench.lua). Uncommitted changes count
+# too. Report: .tests/bench/report.md
+BENCH_BASE ?= origin/main
+bench: deps $(LARGE_REPO)
+	BENCH_BASE=$(BENCH_BASE) LARGE_REPO=$(abspath $(LARGE_REPO)) $(NVIM) -l scripts/bench.lua
+
+$(DEPS)/git:
+	git clone -q -c advice.detachedHead=false --single-branch --branch v2.50.0 https://github.com/git/git $(DEPS)/git
 
 # Line coverage of the plugin by the behavioural tests, with luacov:
 # integration and (when UPSTREAM is a checkout) parity, not unit tests.
